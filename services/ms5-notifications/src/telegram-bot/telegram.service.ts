@@ -264,13 +264,6 @@ export async function handleTelegramUpdate(update: any): Promise<void> {
     const contactPhone = normalizeToE164(rawContactPhone);
     const contactUserId = message.contact.user_id;
 
-    if (!contactPhone) {
-      await sendTelegramMessage(chatId, '❌ Numéro de téléphone invalide. Utilisez un numéro mobile algérien.', {
-        remove_keyboard: true,
-      });
-      return;
-    }
-
     // Récupérer le défi associé au chat
     const session = chatToChallengeMap.get(chatId);
 
@@ -283,6 +276,28 @@ export async function handleTelegramUpdate(update: any): Promise<void> {
       return;
     }
 
+    const publishRejection = async (reason: string) => {
+      try {
+        await eventBus.publish('telegram.contact.rejected', {
+          challengeId: session.challengeId,
+          reason,
+          telegramUserId: senderId ? String(senderId) : undefined,
+          chatId: String(chatId),
+        });
+      } catch (e: any) {
+        console.warn('[EventBus] Erreur publish telegram.contact.rejected:', e.message);
+      }
+    };
+
+    if (!contactPhone) {
+      await sendTelegramMessage(chatId, '❌ Numéro de téléphone invalide. Utilisez un numéro mobile algérien.', {
+        remove_keyboard: true,
+      });
+      await publishRejection('INVALID_PHONE_FORMAT');
+      chatToChallengeMap.delete(chatId);
+      return;
+    }
+
     // 🔒 VÉRIFICATION 1 : Le contact partagé doit appartenir à l'émetteur (contact.user_id === from.id)
     if (contactUserId && senderId && contactUserId !== senderId) {
       await sendTelegramMessage(
@@ -290,6 +305,7 @@ export async function handleTelegramUpdate(update: any): Promise<void> {
         '❌ *Attention — Sécurité :* Le contact partagé ne correspond pas à votre propre compte Telegram. Défi annulé.',
         { remove_keyboard: true }
       );
+      await publishRejection('TELEGRAM_USER_MISMATCH');
       chatToChallengeMap.delete(chatId);
       return;
     }
@@ -307,6 +323,7 @@ export async function handleTelegramUpdate(update: any): Promise<void> {
         `Défi annulé. Veuillez utiliser le compte Telegram correspondant à votre numéro.`,
         { remove_keyboard: true }
       );
+      await publishRejection('PHONE_MISMATCH');
       chatToChallengeMap.delete(chatId);
       return;
     }

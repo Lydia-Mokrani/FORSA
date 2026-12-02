@@ -96,8 +96,15 @@ describe('MS5 Telegram Bot Unit Tests', () => {
         },
       });
 
-      // Ne doit PAS publier sur le bus
+      // Ne doit PAS publier telegram.contact.received, mais DOIT signaler telegram.contact.rejected
       expect(eventBus.publish).not.toHaveBeenCalledWith('telegram.contact.received', expect.anything());
+      expect(eventBus.publish).toHaveBeenCalledWith(
+        'telegram.contact.rejected',
+        expect.objectContaining({
+          challengeId: 'chal-1',
+          reason: 'TELEGRAM_USER_MISMATCH',
+        })
+      );
 
       // La session doit être effacée
       expect(chatToChallengeMap.get(1001)).toBeUndefined();
@@ -139,8 +146,15 @@ describe('MS5 Telegram Bot Unit Tests', () => {
         },
       });
 
-      // Ne doit PAS publier telegram.contact.received
+      // Ne doit PAS publier telegram.contact.received, mais DOIT signaler telegram.contact.rejected
       expect(eventBus.publish).not.toHaveBeenCalledWith('telegram.contact.received', expect.anything());
+      expect(eventBus.publish).toHaveBeenCalledWith(
+        'telegram.contact.rejected',
+        expect.objectContaining({
+          challengeId: 'chal-2',
+          reason: 'PHONE_MISMATCH',
+        })
+      );
 
       // La session est purgée
       expect(chatToChallengeMap.get(1002)).toBeUndefined();
