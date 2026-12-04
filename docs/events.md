@@ -413,7 +413,8 @@ interface EventEnvelope<T> {
 ### Idempotence
 * Clé = `eventId` du message ; à défaut, clé stable dérivée de `type` + payload canonique (`derived:<sha256>`).
 * L'écriture `processed_events` se fait **dans la même transaction** que les lignes `notifications` ; un échec annule l'ensemble et laisse le message rejouable.
-* `merchant.approved|rejected|suspended|reactivated` (émis par MS1 et MS4) utilisent une clé métier `business:<type>:<shopId>:<decidedAt|suspendedAt|reactivatedAt>`, avec repli sur `occurredAt`.
+* `merchant.approved`, `merchant.suspended` et `merchant.reactivated` sont publiés **uniquement par MS4** (accord MS1/MS4). MS1 les consomme et n'émet que `shop.status_changed` vers MS2. MS5 conserve néanmoins une déduplication par routing key + `shopId` + `decidedAt`/`suspendedAt`/`reactivatedAt` pour absorber toute republication.
+* Les décisions commerçant utilisent la clé métier `business:<type>:<shopId>:<timestamp>` : `decidedAt` pour `merchant.approved`/`merchant.rejected`, `suspendedAt` pour `merchant.suspended`, `reactivatedAt` pour `merchant.reactivated`, avec repli sur `occurredAt`.
 
 ### Envoi des e-mails et reprise
 * Lignes `channel = EMAIL`, `status = QUEUED`, `next_attempt_at = now` à la création.
