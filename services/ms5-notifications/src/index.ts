@@ -1,5 +1,6 @@
 import express, { Request, Response } from 'express';
-import { ConsulRegistry } from '@forsa/common';
+import cors from 'cors';
+import { ConsulRegistry, errorHandler } from '@forsa/common';
 import { config } from './config/env';
 import { eventBus } from './services/event-bus';
 import {
@@ -8,11 +9,13 @@ import {
   initTelegramBotSubscriptions,
 } from './telegram-bot/telegram.service';
 import { initEmailSubscriptions } from './email-sender/email.consumer';
+import { notificationRouter } from './routes/notification.routes';
 
 export const app = express();
+app.use(cors());
 app.use(express.json());
 
-// Instance Consul dédiée à MS5 (Worker interne : traefikPathPrefixes vide, pas de routes publiques)
+// Instance Consul dédiée à MS5 (worker interne + API notifications via Traefik)
 export const consul = new ConsulRegistry({
   consulUrl: `http://${config.consulHost}:${config.consulPort}`,
   serviceName: 'ms5-notifications',
@@ -20,7 +23,7 @@ export const consul = new ConsulRegistry({
   serviceHost: config.serviceHost,
   servicePort: config.servicePort,
   healthPath: '/health',
-  traefikPathPrefixes: [],
+  traefikPathPrefixes: ['/api/notifications'],
 });
 
 // Endpoint /health conforme au standard WAMS
@@ -38,6 +41,13 @@ app.get('/health', async (_req: Request, res: Response) => {
     registered: consul.registered,
   });
 });
+
+// API Notifications (préfixe Traefik + alias direct)
+app.use('/api/notifications', notificationRouter);
+app.use('/notifications', notificationRouter);
+
+// Gestionnaire d'erreurs uniforme FORSA : { error: { code, message, details } }
+app.use(errorHandler);
 
 let server: any = null;
 
