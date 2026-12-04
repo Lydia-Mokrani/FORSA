@@ -11,7 +11,7 @@ import {
   Loader2,
   AlertCircle,
 } from 'lucide-react';
-import { getCurrentUser, AuthUser } from '../auth/services/authService';
+import { getCurrentUser, authFetch, AuthUser } from '../auth/services/authService';
 import { listNotifications } from '../notifications/api';
 import { useNotifications } from '../notifications/NotificationsProvider';
 import { NotificationIcon } from '../notifications/NotificationIcon';
@@ -182,17 +182,13 @@ export const NotificationsPage: React.FC = () => {
         u.preferences[key] = nextVal;
         localStorage.setItem('forsa_user', JSON.stringify(parsed));
       }
-      const token = localStorage.getItem('forsa_access_token');
-      if (token) {
-        await fetch('/api/users/me', {
-          method: 'PATCH',
-          headers: {
-            'Content-Type': 'application/json',
-            Authorization: `Bearer ${token}`,
-          },
-          body: JSON.stringify({ [key]: nextVal }),
-        }).catch(() => {});
-      }
+      await authFetch('/api/users/me', {
+        method: 'PATCH',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ [key]: nextVal }),
+      }).catch(() => {});
     } catch (err) {
       console.warn('Error saving pref:', err);
     } finally {
