@@ -1,4 +1,5 @@
 import { renderEmail } from '../src/email-sender/email.templates';
+import type { EmailTemplate } from '../src/email-sender/email.interface';
 import { LogMaskedEmailSender } from '../src/email-sender/log-masked.sender';
 import { SmtpEmailSender } from '../src/email-sender/smtp.sender';
 import { eventBus } from '../src/services/event-bus';
@@ -98,6 +99,65 @@ describe('MS5 Email Sender & Consumer Tests', () => {
       expect(rendered.subject).toContain('en attente');
       expect(rendered.text).toContain('48 heures');
       expect(rendered.html).toContain('48 heures');
+    });
+
+    const BUSINESS_TEMPLATES: EmailTemplate[] = [
+      'reservation-created',
+      'reservation-accepted',
+      'reservation-refused',
+      'reservation-cancelled',
+      'reservation-picked-up',
+      'reservation-expired',
+      'merchant-reservation-created',
+      'merchant-reservation-cancelled',
+      'merchant-approved',
+      'merchant-rejected',
+      'merchant-suspended',
+      'merchant-reactivated',
+      'offer-date-verified',
+      'offer-manual-review',
+      'offer-date-rejected',
+    ];
+
+    it.each(BUSINESS_TEMPLATES)('doit rendre le template métier %s en FR et en AR', (template) => {
+      const data = {
+        reservationId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+        offerId: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
+        shopName: 'Boutique Test',
+        code: '123456',
+        quantity: 2,
+        reason: 'Motif de test',
+        verifiedDate: '2026-12-31',
+      };
+
+      const fr = renderEmail(template, data, 'fr');
+      const ar = renderEmail(template, data, 'ar');
+
+      expect(fr.subject).toContain('FORSA');
+      expect(ar.subject).toContain('FORSA');
+      expect(fr.text.length).toBeGreaterThan(0);
+      expect(ar.text.length).toBeGreaterThan(0);
+      expect(fr.html).toContain('<div');
+    });
+
+    it('doit inclure le code de retrait uniquement dans les modèles client', () => {
+      expect(renderEmail('reservation-created', { code: '654321' }, 'fr').text).toContain('654321');
+      expect(renderEmail('reservation-created', { code: '654321' }, 'ar').text).toContain('654321');
+      expect(
+        renderEmail('merchant-reservation-created', { code: '654321' }, 'fr').text
+      ).not.toContain('654321');
+    });
+
+    it('doit échapper les valeurs dynamiques dans le HTML', () => {
+      const rendered = renderEmail(
+        'merchant-suspended',
+        { shopName: 'A <B>', reason: 'x & y' },
+        'fr'
+      );
+
+      expect(rendered.html).toContain('A &lt;B&gt;');
+      expect(rendered.html).toContain('x &amp; y');
+      expect(rendered.html).not.toContain('A <B>');
     });
 
     it('doit lever une exception sur un template inconnu', () => {
