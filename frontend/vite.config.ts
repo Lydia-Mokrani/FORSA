@@ -12,6 +12,10 @@ export default defineConfig({
     host: '::',
     port: 5173,
     proxy: {
+      '/api/notifications': {
+        target: 'http://localhost:3005',
+        changeOrigin: true,
+      },
       '/api': {
         target: 'http://localhost:3001',
         changeOrigin: true,
