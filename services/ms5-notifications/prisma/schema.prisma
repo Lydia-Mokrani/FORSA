@@ -28,14 +28,17 @@ model Notification {
   data      Json?
   channel   NotificationChannel
   status    NotificationStatus  @default(QUEUED)
+  template  String?
   attempts  Int                 @default(0)
   lastError String?             @map("last_error")
   readAt    DateTime?           @map("read_at") @db.Timestamptz(3)
   createdAt DateTime            @default(now()) @map("created_at") @db.Timestamptz(3)
   sentAt    DateTime?           @map("sent_at") @db.Timestamptz(3)
+  nextAttemptAt DateTime?       @map("next_attempt_at") @db.Timestamptz(3)
 
   @@index([userId, createdAt])
   @@index([userId, readAt])
+  @@index([channel, status, nextAttemptAt])
   @@map("notifications")
 }
 
