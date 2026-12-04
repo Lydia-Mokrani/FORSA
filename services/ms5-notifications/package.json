@@ -10,6 +10,7 @@
     "prisma:generate": "prisma generate",
     "prisma:migrate": "prisma migrate dev",
     "prisma:studio": "prisma studio",
+    "seed:contacts": "tsx scripts/seed-contacts.ts",
     "test": "jest --config jest.config.json"
   },
   "dependencies": {
