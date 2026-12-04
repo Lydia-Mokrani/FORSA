@@ -176,6 +176,57 @@ describe('EventBus - RabbitMQClient & InMemoryEventBus Unit Tests', () => {
       expect(fakeChannel.nack).toHaveBeenCalledWith(msgMaxRetries, false, false);
       expect(fakeChannel.ack).not.toHaveBeenCalled();
     });
+
+    it('doit réexécuter un événement dont le handler a échoué (idempotence après succès seulement)', async () => {
+      const client = new RabbitMQClient('amqp://localhost', 'test-service');
+
+      let consumerCallback: (msg: any) => Promise<void> = async () => {};
+
+      const fakeChannel = {
+        assertQueue: jest.fn().mockResolvedValue({}),
+        bindQueue: jest.fn().mockResolvedValue({}),
+        prefetch: jest.fn(),
+        consume: jest.fn((_queue: string, cb: any) => {
+          consumerCallback = cb;
+          return Promise.resolve({ consumerTag: 'ctag-retry' });
+        }),
+        ack: jest.fn(),
+        nack: jest.fn(),
+        sendToQueue: jest.fn(),
+      };
+
+      (client as any).channel = fakeChannel;
+      (client as any).isConnected = true;
+
+      const failingHandler = jest.fn().mockRejectedValue(new Error('Erreur métier'));
+      await client.subscribe('test.retry', failingHandler, 'q.test.retry');
+      process.env.RABBITMQ_MAX_RETRIES = '3';
+
+      jest.useFakeTimers();
+      try {
+        const content = JSON.stringify({
+          eventId: 'evt-retry-after-failure',
+          type: 'test.retry',
+          data: { test: true },
+        });
+
+        await consumerCallback({
+          content: Buffer.from(content),
+          properties: { headers: { 'x-retry-count': 1 } },
+        });
+        expect(failingHandler).toHaveBeenCalledTimes(1);
+
+        // La republication de retry porte le même eventId : le handler doit être rejoué
+        await consumerCallback({
+          content: Buffer.from(content),
+          properties: { headers: { 'x-retry-count': 2 } },
+        });
+        expect(failingHandler).toHaveBeenCalledTimes(2);
+      } finally {
+        jest.clearAllTimers();
+        jest.useRealTimers();
+      }
+    });
   });
 
   describe('Expiration / TTL des Messages & OTP', () => {

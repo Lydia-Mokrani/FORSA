@@ -252,13 +252,12 @@ export class RabbitMQClient implements IEventBus {
           return;
         }
 
-        // Marquer dans le cache d'idempotence avant l'exécution du handler
+        // 3. Exécution du handler, puis mémorisation uniquement en cas de succès
+        // (un échec doit rester rejouable, y compris après republication de retry)
+        await sub.handler(content);
         if (content.eventId) {
           sub.idempotencyCache.add(content.eventId);
         }
-
-        // 3. Exécution du handler
-        await sub.handler(content);
         this.channel?.ack(msg);
       } catch (err: any) {
         console.error(`❌ [RabbitMQ] Erreur de traitement sur ${resolvedQueue} (tentative ${currentAttempt}/${maxRetries}):`, err?.message || err);
