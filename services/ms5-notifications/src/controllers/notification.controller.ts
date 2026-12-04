@@ -84,19 +84,19 @@ export class NotificationController {
       const id = parsedId.data;
       const existing = await prisma.notification.findFirst({
         where: { id, userId },
-        select: { id: true, readAt: true },
+        select: notificationSelect,
       });
       if (!existing) {
         throw new NotFoundError('Notification introuvable.');
       }
 
-      const notification = await prisma.notification.update({
-        where: { id },
-        data: { readAt: existing.readAt ?? new Date() },
-        select: notificationSelect,
+      const readAt = existing.readAt ?? new Date();
+      await prisma.notification.updateMany({
+        where: { id, userId },
+        data: { readAt },
       });
 
-      res.json({ notification });
+      res.json({ notification: { ...existing, readAt } });
     } catch (err) {
       next(err);
     }

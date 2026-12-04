@@ -10,7 +10,6 @@ jest.mock('../src/config/prisma', () => ({
       findMany: jest.fn(),
       count: jest.fn(),
       findFirst: jest.fn(),
-      update: jest.fn(),
       updateMany: jest.fn(),
     },
   },
@@ -40,7 +39,6 @@ const mockPrisma = prisma as unknown as {
     findMany: jest.Mock;
     count: jest.Mock;
     findFirst: jest.Mock;
-    update: jest.Mock;
     updateMany: jest.Mock;
   };
 };
@@ -77,7 +75,6 @@ describe('MS5 Notifications API', () => {
     mockPrisma.notification.findMany.mockResolvedValue([]);
     mockPrisma.notification.count.mockResolvedValue(0);
     mockPrisma.notification.findFirst.mockResolvedValue(null);
-    mockPrisma.notification.update.mockResolvedValue(makeNotification(NOTIF_ID, 'Titre'));
     mockPrisma.notification.updateMany.mockResolvedValue({ count: 0 });
   });
 
@@ -198,11 +195,8 @@ describe('MS5 Notifications API', () => {
 
   describe('Marquer comme lu', () => {
     it('doit marquer une notification possédée comme lue', async () => {
-      mockPrisma.notification.findFirst.mockResolvedValue({ id: NOTIF_ID, readAt: null });
-      mockPrisma.notification.update.mockImplementation(async (args: any) => ({
-        ...makeNotification(args.where.id, 'Titre'),
-        readAt: args.data.readAt,
-      }));
+      mockPrisma.notification.findFirst.mockResolvedValue(makeNotification(NOTIF_ID, 'Titre'));
+      mockPrisma.notification.updateMany.mockResolvedValue({ count: 1 });
 
       const response = await request(app)
         .patch(`/api/notifications/${NOTIF_ID}/read`)
@@ -211,14 +205,26 @@ describe('MS5 Notifications API', () => {
       expect(response.status).toBe(200);
       expect(mockPrisma.notification.findFirst).toHaveBeenCalledWith({
         where: { id: NOTIF_ID, userId: USER_A },
-        select: { id: true, readAt: true },
+        select: {
+          id: true,
+          type: true,
+          title: true,
+          body: true,
+          data: true,
+          channel: true,
+          status: true,
+          attempts: true,
+          lastError: true,
+          readAt: true,
+          createdAt: true,
+          sentAt: true,
+        },
       });
-      expect(mockPrisma.notification.update).toHaveBeenCalledWith(
-        expect.objectContaining({
-          where: { id: NOTIF_ID },
-          data: { readAt: expect.any(Date) },
-        })
-      );
+      expect(mockPrisma.notification.updateMany).toHaveBeenCalledWith({
+        where: { id: NOTIF_ID, userId: USER_A },
+        data: { readAt: expect.any(Date) },
+      });
+      expect(response.body.notification).toMatchObject({ id: NOTIF_ID, title: 'Titre' });
       expect(response.body.notification.readAt).toEqual(expect.any(String));
     });
 
@@ -231,7 +237,7 @@ describe('MS5 Notifications API', () => {
 
       expect(response.status).toBe(404);
       expect(response.body.error.code).toBe('NOT_FOUND');
-      expect(mockPrisma.notification.update).not.toHaveBeenCalled();
+      expect(mockPrisma.notification.updateMany).not.toHaveBeenCalled();
     });
 
     it('doit marquer toutes les notifications non lues de l’utilisateur', async () => {
