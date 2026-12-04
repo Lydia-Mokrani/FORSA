@@ -120,9 +120,18 @@ describe('MS5 Notifications API', () => {
 
       expect(responseA.status).toBe(200);
       expect(mockPrisma.notification.findMany).toHaveBeenCalledWith(
-        expect.objectContaining({ where: { userId: USER_A } })
+        expect.objectContaining({
+          where: { userId: USER_A, channel: 'IN_APP' },
+        })
       );
+      expect(mockPrisma.notification.count).toHaveBeenCalledWith({
+        where: { userId: USER_A, channel: 'IN_APP' },
+      });
+      expect(mockPrisma.notification.count).toHaveBeenCalledWith({
+        where: { userId: USER_A, channel: 'IN_APP', readAt: null },
+      });
       expect(responseA.body.items.map((item: any) => item.id)).toEqual([itemA.id]);
+      expect(responseA.body.unreadCount).toBe(1);
 
       const responseB = await request(app)
         .get('/api/notifications')
@@ -130,10 +139,74 @@ describe('MS5 Notifications API', () => {
 
       expect(responseB.status).toBe(200);
       expect(mockPrisma.notification.findMany).toHaveBeenLastCalledWith(
-        expect.objectContaining({ where: { userId: USER_B } })
+        expect.objectContaining({
+          where: { userId: USER_B, channel: 'IN_APP' },
+        })
       );
+      expect(mockPrisma.notification.count).toHaveBeenLastCalledWith({
+        where: { userId: USER_B, channel: 'IN_APP', readAt: null },
+      });
       expect(responseB.body.items.map((item: any) => item.id)).toEqual([itemB.id]);
       expect(responseB.body.items.some((item: any) => item.id === itemA.id)).toBe(false);
+    });
+  });
+
+  describe('Filtres in-app et non lues', () => {
+    it('ne retourne que les notifications IN_APP par défaut', async () => {
+      const response = await request(app)
+        .get('/api/notifications')
+        .set('Authorization', authA);
+
+      expect(response.status).toBe(200);
+      expect(mockPrisma.notification.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({ where: { userId: USER_A, channel: 'IN_APP' } })
+      );
+      expect(mockPrisma.notification.count).toHaveBeenNthCalledWith(1, {
+        where: { userId: USER_A, channel: 'IN_APP' },
+      });
+    });
+
+    it('filtre readAt=null quand unread=true', async () => {
+      mockPrisma.notification.findMany.mockResolvedValue([
+        makeNotification(NOTIF_ID, 'Non lue'),
+      ]);
+      mockPrisma.notification.count
+        .mockResolvedValueOnce(1)
+        .mockResolvedValueOnce(1);
+
+      const response = await request(app)
+        .get('/api/notifications?unread=true')
+        .set('Authorization', authA);
+
+      expect(response.status).toBe(200);
+      expect(mockPrisma.notification.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: { userId: USER_A, channel: 'IN_APP', readAt: null },
+        })
+      );
+      expect(mockPrisma.notification.count).toHaveBeenNthCalledWith(1, {
+        where: { userId: USER_A, channel: 'IN_APP', readAt: null },
+      });
+      expect(response.body).toMatchObject({ total: 1, unreadCount: 1 });
+    });
+
+    it('unreadCount compte toutes les IN_APP non lues indépendamment de la page', async () => {
+      mockPrisma.notification.count
+        .mockResolvedValueOnce(42)
+        .mockResolvedValueOnce(7);
+
+      const response = await request(app)
+        .get('/api/notifications?page=2&limit=5')
+        .set('Authorization', authA);
+
+      expect(response.status).toBe(200);
+      expect(mockPrisma.notification.count).toHaveBeenNthCalledWith(1, {
+        where: { userId: USER_A, channel: 'IN_APP' },
+      });
+      expect(mockPrisma.notification.count).toHaveBeenNthCalledWith(2, {
+        where: { userId: USER_A, channel: 'IN_APP', readAt: null },
+      });
+      expect(response.body).toMatchObject({ page: 2, total: 42, unreadCount: 7 });
     });
   });
 
@@ -181,6 +254,7 @@ describe('MS5 Notifications API', () => {
       '/api/notifications?page=abc',
       '/api/notifications?limit=0',
       '/api/notifications?limit=abc',
+      '/api/notifications?unread=maybe',
     ])('doit renvoyer 400 pour des paramètres invalides (%s)', async (url) => {
       const response = await request(app)
         .get(url)

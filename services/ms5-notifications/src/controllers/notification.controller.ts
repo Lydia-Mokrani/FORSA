@@ -8,6 +8,7 @@ const MAX_LIMIT = 100;
 const listQuerySchema = z.object({
   page: z.coerce.number().int().min(1).default(1),
   limit: z.coerce.number().int().min(1).default(20),
+  unread: z.enum(['true', 'false']).optional(),
 });
 
 const idSchema = z.string().uuid('Identifiant de notification invalide.');
@@ -29,8 +30,8 @@ const notificationSelect = {
 
 export class NotificationController {
   /**
-   * GET /api/notifications?page=1&limit=20
-   * Historique paginé des notifications de l'utilisateur connecté.
+   * GET /api/notifications?page=1&limit=20&unread=true
+   * Historique paginé des notifications in-app de l'utilisateur connecté.
    */
   public static async list(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
@@ -46,9 +47,12 @@ export class NotificationController {
 
       const page = parsed.data.page;
       const limit = Math.min(parsed.data.limit, MAX_LIMIT);
-      const where = { userId };
+      const unreadOnly = parsed.data.unread === 'true';
+      const where = unreadOnly
+        ? { userId, channel: 'IN_APP' as const, readAt: null }
+        : { userId, channel: 'IN_APP' as const };
 
-      const [items, total] = await Promise.all([
+      const [items, total, unreadCount] = await Promise.all([
         prisma.notification.findMany({
           where,
           select: notificationSelect,
@@ -57,9 +61,12 @@ export class NotificationController {
           take: limit,
         }),
         prisma.notification.count({ where }),
+        prisma.notification.count({
+          where: { userId, channel: 'IN_APP', readAt: null },
+        }),
       ]);
 
-      res.json({ items, page, limit, total });
+      res.json({ items, page, limit, total, unreadCount });
     } catch (err) {
       next(err);
     }
