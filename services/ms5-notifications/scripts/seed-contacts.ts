@@ -6,9 +6,9 @@ import { prisma } from '../src/config/prisma';
 
 const contactSchema = z.object({
   userId: z.string().uuid(),
-  email: z.string().email(),
+  email: z.string().email().nullable(),
   role: z.string().min(1),
-  fullName: z.string().min(1).optional(),
+  fullName: z.string().min(1).nullable().optional(),
 });
 
 const shopSchema = z
@@ -69,7 +69,7 @@ function printUsage(): void {
 async function seed(contacts: ContactInput[], shops: ShopInput[]): Promise<void> {
   await prisma.$transaction(async (tx) => {
     for (const contact of contacts) {
-      const update: { email: string; role: string; fullName?: string } = {
+      const update: { email: string | null; role: string; fullName?: string | null } = {
         email: contact.email,
         role: contact.role,
       };

@@ -44,7 +44,7 @@ model Notification {
 
 model Contact {
   userId    String   @id @map("user_id") @db.Uuid
-  email     String
+  email     String?
   fullName  String?  @map("full_name")
   role      String
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)

@@ -43,7 +43,7 @@ function makeRow(overrides: Partial<Row> = {}): Row {
   };
 }
 
-function createFakeDb(rows: Row[], contact: { email: string } | null) {
+function createFakeDb(rows: Row[], contact: { email: string | null } | null) {
   return {
     notification: {
       findMany: jest.fn(async ({ where, take }: any) => {
@@ -189,6 +189,23 @@ describe('MS5 Email Retry Worker', () => {
     expect(row.lastError).toBe('CONTACT_NOT_FOUND');
     const warnings = warnSpy.mock.calls.map((call) => String(call[0])).join('\n');
     expect(warnings).toContain('Contact introuvable');
+    expect(warnings).not.toContain('@example.test');
+  });
+
+  it('doit échouer définitivement une ligne dont le contact a un email null', async () => {
+    const row = makeRow();
+    const db = createFakeDb([row], { email: null });
+    const sender = makeSender(true);
+    const worker = createEmailWorker({ db: db as any, sender, settings: SETTINGS });
+
+    await worker.processPendingEmails(NOW);
+
+    expect(sender.send).not.toHaveBeenCalled();
+    expect(row.status).toBe('FAILED');
+    expect(row.lastError).toBe('CONTACT_EMAIL_MISSING');
+    expect(row.nextAttemptAt).toBeNull();
+    const warnings = warnSpy.mock.calls.map((call) => String(call[0])).join('\n');
+    expect(warnings).toContain('Contact sans e-mail');
     expect(warnings).not.toContain('@example.test');
   });
 

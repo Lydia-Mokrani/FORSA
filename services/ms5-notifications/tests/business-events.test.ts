@@ -247,6 +247,40 @@ describe('MS5 Business Event Consumers', () => {
     expect(warnings).not.toContain('CODE456');
   });
 
+  it('doit conserver IN_APP et ignorer EMAIL si le contact a un email null', async () => {
+    tx.shop.findUnique.mockResolvedValue({
+      shopId: SHOP_ID,
+      userId: MERCHANT_ID,
+      name: 'Boulangerie Test',
+    });
+    tx.contact.findUnique.mockImplementation(async ({ where }: any) =>
+      where.userId === CUSTOMER_ID
+        ? { userId: CUSTOMER_ID, email: null }
+        : { userId: MERCHANT_ID, email: 'merchant@example.test' }
+    );
+
+    await handleReservationEvent(
+      makeEvent('reservation.created', reservationPayload({ code: 'CODE789' }), 'evt-res-null-email')
+    );
+
+    const rows = createdRows();
+    expect(rows).toHaveLength(3);
+    expect(
+      rows.some((row) => row.userId === CUSTOMER_ID && row.channel === 'IN_APP')
+    ).toBe(true);
+    expect(
+      rows.some((row) => row.userId === CUSTOMER_ID && row.channel === 'EMAIL')
+    ).toBe(false);
+    expect(
+      rows.find((row) => row.userId === MERCHANT_ID && row.channel === 'EMAIL').template
+    ).toBe('merchant-reservation-created');
+
+    const warnings = warnSpy.mock.calls.map((call) => String(call[0])).join('\n');
+    expect(warnings).toContain('sans e-mail');
+    expect(warnings).not.toContain('merchant@example.test');
+    expect(warnings).not.toContain('CODE789');
+  });
+
   it('doit dédupliquer les décisions commerçant MS1/MS4 par clé métier', async () => {
     tx.shop.findUnique.mockResolvedValue({
       shopId: SHOP_ID,

@@ -85,7 +85,7 @@ function compactData(input: Record<string, unknown>): Prisma.InputJsonObject {
 
 function warnMissingContact(type: string, userId: string): void {
   console.warn(
-    `[Notifications] Contact introuvable (event=${type}, userId=${userId}) — e-mail ignoré.`
+    `[Notifications] Contact introuvable ou sans e-mail (event=${type}, userId=${userId}) — e-mail ignoré.`
   );
 }
 
@@ -232,7 +232,7 @@ export async function handleReservationEvent(event: EventEnvelope): Promise<void
       makeInApp(payload.customerId, type, kind, customerVars, locale, now),
     ];
 
-    if (customerContact) {
+    if (customerContact?.email) {
       rows.push(
         makeEmail(payload.customerId, type, kind, template, customerVars, locale, now)
       );
@@ -258,7 +258,7 @@ export async function handleReservationEvent(event: EventEnvelope): Promise<void
 
         // Le commerçant ne reçoit jamais le code de retrait du client.
         rows.push(makeInApp(shop.userId, type, merchantKind, baseVars, locale, now));
-        if (merchantContact) {
+        if (merchantContact?.email) {
           rows.push(
             makeEmail(
               shop.userId,
@@ -312,7 +312,7 @@ export async function handleMerchantEvent(event: EventEnvelope): Promise<void> {
     const vars: MessageData = { shopName: shop?.name, reason: payload.reason };
     const rows: Row[] = [makeInApp(userId, type, kind, vars, locale, now)];
 
-    if (contact) {
+    if (contact?.email) {
       rows.push(makeEmail(userId, type, kind, template, vars, locale, now));
     } else {
       warnMissingContact(type, userId);
@@ -360,7 +360,7 @@ export async function handleOfferEvent(event: EventEnvelope): Promise<void> {
     };
     const rows: Row[] = [makeInApp(shop.userId, type, kind, vars, locale, now)];
 
-    if (contact) {
+    if (contact?.email) {
       rows.push(makeEmail(shop.userId, type, kind, template, vars, locale, now));
     } else {
       warnMissingContact(type, shop.userId);

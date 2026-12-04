@@ -20,7 +20,7 @@ interface WorkerDb {
     updateMany: (args: any) => Promise<{ count: number }>;
   };
   contact: {
-    findUnique: (args: any) => Promise<{ email: string } | null>;
+    findUnique: (args: any) => Promise<{ email: string | null } | null>;
   };
 }
 
@@ -142,6 +142,14 @@ export function createEmailWorker(deps: EmailWorkerDeps = {}) {
         `[EmailWorker] Contact introuvable (userId=${row.userId}) — e-mail abandonné.`
       );
       await markPermanentlyFailed(row, 'CONTACT_NOT_FOUND');
+      return false;
+    }
+
+    if (!contact.email) {
+      console.warn(
+        `[EmailWorker] Contact sans e-mail (userId=${row.userId}) — e-mail abandonné.`
+      );
+      await markPermanentlyFailed(row, 'CONTACT_EMAIL_MISSING');
       return false;
     }
 

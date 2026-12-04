@@ -96,6 +96,27 @@ describe('MS5 Ingest Consumers (contacts & shops)', () => {
     });
   });
 
+  it('doit accepter un contact avec email et fullName null', async () => {
+    await handleUserRegistered(
+      makeEvent(
+        'user.registered',
+        { userId: USER_ID, email: null, role: 'CUSTOMER', fullName: null },
+        'evt-user-null'
+      )
+    );
+
+    expect(tx.contact.upsert).toHaveBeenCalledWith({
+      where: { userId: USER_ID },
+      create: {
+        userId: USER_ID,
+        email: null,
+        fullName: null,
+        role: 'CUSTOMER',
+      },
+      update: { email: null, role: 'CUSTOMER', fullName: null },
+    });
+  });
+
   it('ne doit rien réécrire si user.registered est déjà traité', async () => {
     const unique: any = new Error('Unique constraint failed');
     unique.code = 'P2002';

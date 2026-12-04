@@ -7,9 +7,9 @@ import { QUEUE_SHOP_CREATED, QUEUE_USER_REGISTERED } from './queues';
 
 const userRegisteredSchema = z.object({
   userId: z.string().uuid(),
-  email: z.string().email(),
+  email: z.string().email().nullable(),
   role: z.string().min(1),
-  fullName: z.string().min(1).optional(),
+  fullName: z.string().min(1).nullable().optional(),
 });
 
 const shopCreatedSchema = z
@@ -39,7 +39,7 @@ export async function handleUserRegistered(event: EventEnvelope): Promise<void> 
   const data = parsePayload(userRegisteredSchema, event, 'user.registered');
 
   await runOnce(resolveEventKey(event), async (tx) => {
-    const update: { email: string; role: string; fullName?: string } = {
+    const update: { email: string | null; role: string; fullName?: string | null } = {
       email: data.email,
       role: data.role,
     };

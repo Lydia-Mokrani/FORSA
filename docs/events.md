@@ -26,7 +26,7 @@ interface EventEnvelope<T> {
 ### `user.registered`
 * **Rôle :** Alimente la table `contacts` de MS5 (userId, email, fullName, role). N'envoie aucun e-mail à lui seul.
 * **Consommateurs :** MS5 (Notifications — `q.ms5-notifications.user.registered`)
-* **Statut producteur :** documenté dans ce catalogue mais absent du code MS1 à `origin/feature/ms1-accounts` (commit `552722e`) ; l'inscription y émet actuellement `email.send` (template `verify`).
+* **Statut producteur :** publié par MS1 depuis le commit `097d921` (branche `feature/ms1-accounts`). `email` et `fullName` peuvent être `null`.
 * **Payload :**
 ```json
 {
@@ -36,6 +36,7 @@ interface EventEnvelope<T> {
   "role": "CUSTOMER"
 }
 ```
+* **Note :** `email` et `fullName` sont nullables ; MS5 stocke le contact tel quel et n'envoie pas d'e-mail si `email` est `null`.
 
 ### `password.reset_requested`
 * **Rôle :** Déclenche l'envoi de l'e-mail de réinitialisation de mot de passe.
@@ -406,7 +407,7 @@ interface EventEnvelope<T> {
 | `offer.*` | propriétaire via `offerId`/`shopId` → `shops.userId` | oui | oui |
 
 * Le code de retrait n'est inclus que dans l'e-mail **client**, jamais dans l'e-mail commerçant ni dans les logs.
-* Contact ou boutique introuvable : avertissement **sans donnée personnelle**, e-mail ignoré, IN_APP conservé si `userId` connu. `offer.*` sans boutique : événement marqué traité, aucune notification.
+* Contact introuvable, sans e-mail ou boutique introuvable : avertissement **sans donnée personnelle**, e-mail ignoré, IN_APP conservé si `userId` connu. `offer.*` sans boutique : événement marqué traité, aucune notification.
 * Locale : `payload.locale` si présent, sinon `EMAIL_DEFAULT_LOCALE` (`fr`).
 
 ### Idempotence
@@ -422,5 +423,4 @@ interface EventEnvelope<T> {
 
 ### Écarts connus
 * **Rappel de retrait non implémenté (TODO)** : `reservation.created` ne fournit pas `pickupDeadline`.
-* `user.registered` n'est pas encore publié par MS1 (voir §2) : `contacts` peut être alimenté en attendant via `scripts/seed-contacts.ts`.
 
