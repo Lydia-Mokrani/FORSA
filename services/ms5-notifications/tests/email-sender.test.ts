@@ -3,6 +3,7 @@ import { LogMaskedEmailSender } from '../src/email-sender/log-masked.sender';
 import { SmtpEmailSender } from '../src/email-sender/smtp.sender';
 import { eventBus } from '../src/services/event-bus';
 import { initEmailSubscriptions, emailSender } from '../src/email-sender/email.consumer';
+import { prisma } from '../src/config/prisma';
 
 jest.mock('../src/services/event-bus', () => ({
   eventBus: {
@@ -14,6 +15,24 @@ jest.mock('../src/services/event-bus', () => ({
   },
 }));
 
+jest.mock('../src/config/prisma', () => ({
+  prisma: {
+    processedEvent: {
+      findUnique: jest.fn(),
+      create: jest.fn(),
+    },
+  },
+}));
+
+const mockPrisma = prisma as unknown as {
+  processedEvent: {
+    findUnique: jest.Mock;
+    create: jest.Mock;
+  };
+};
+
+const processedEventIds = new Set<string>();
+
 describe('MS5 Email Sender & Consumer Tests', () => {
   let logSpy: jest.SpyInstance;
   let warnSpy: jest.SpyInstance;
@@ -21,6 +40,21 @@ describe('MS5 Email Sender & Consumer Tests', () => {
 
   beforeEach(() => {
     jest.clearAllMocks();
+    processedEventIds.clear();
+    mockPrisma.processedEvent.findUnique.mockImplementation(async ({ where }: any) =>
+      processedEventIds.has(where.eventId)
+        ? { id: 'processed-id', eventId: where.eventId, processedAt: new Date() }
+        : null
+    );
+    mockPrisma.processedEvent.create.mockImplementation(async ({ data }: any) => {
+      if (processedEventIds.has(data.eventId)) {
+        const err: any = new Error('Unique constraint failed');
+        err.code = 'P2002';
+        throw err;
+      }
+      processedEventIds.add(data.eventId);
+      return { id: 'processed-id', eventId: data.eventId, processedAt: new Date() };
+    });
     logSpy = jest.spyOn(console, 'log').mockImplementation(() => {});
     warnSpy = jest.spyOn(console, 'warn').mockImplementation(() => {});
     errorSpy = jest.spyOn(console, 'error').mockImplementation(() => {});
@@ -179,6 +213,53 @@ describe('MS5 Email Sender & Consumer Tests', () => {
       // Deuxième publication identique
       await emailHandler(event);
       expect(sendSpy).toHaveBeenCalledTimes(1); // Pas d'appel supplémentaire
+
+      sendSpy.mockRestore();
+    });
+
+    it('doit marquer l’événement comme traité après un envoi réussi', async () => {
+      const sendSpy = jest.spyOn(emailSender, 'send').mockResolvedValue(true);
+
+      await emailHandler({
+        eventId: 'evt-marked-after-success',
+        name: 'email.send',
+        type: 'email.send',
+        occurredAt: new Date().toISOString(),
+        payload: {
+          to: 'marked@example.com',
+          template: 'verify',
+          code: '101010',
+        },
+      });
+
+      expect(mockPrisma.processedEvent.create).toHaveBeenCalledWith({
+        data: { eventId: 'evt-marked-after-success' },
+      });
+
+      sendSpy.mockRestore();
+    });
+
+    it('ne doit pas marquer l’événement et doit échouer si le transport refuse l’envoi', async () => {
+      const sendSpy = jest.spyOn(emailSender, 'send').mockResolvedValue(false);
+
+      const event = {
+        eventId: 'evt-send-failed',
+        name: 'email.send',
+        type: 'email.send',
+        occurredAt: new Date().toISOString(),
+        payload: {
+          to: 'failed@example.com',
+          template: 'verify' as const,
+          code: '202020',
+        },
+      };
+
+      await expect(emailHandler(event)).rejects.toThrow('EMAIL_SEND_FAILED');
+      expect(mockPrisma.processedEvent.create).not.toHaveBeenCalled();
+
+      // Un retry du broker doit pouvoir réexécuter l'envoi
+      await expect(emailHandler(event)).rejects.toThrow('EMAIL_SEND_FAILED');
+      expect(sendSpy).toHaveBeenCalledTimes(2);
 
       sendSpy.mockRestore();
     });

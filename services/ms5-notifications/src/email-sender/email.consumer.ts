@@ -1,23 +1,12 @@
 import { eventBus } from '../services/event-bus';
 import { config } from '../config/env';
+import { prisma } from '../config/prisma';
 import { IEmailSender, EmailTemplate } from './email.interface';
 import { SmtpEmailSender } from './smtp.sender';
 import { LogMaskedEmailSender } from './log-masked.sender';
 import { maskEmail } from '@forsa/common';
-
-// Mémoire des événements traités pour idempotence (eventId -> timestamp)
-const processedEventIds = new Map<string, number>();
-const MAX_PROCESSED_EVENTS = 5000;
-const DEDUPLICATION_TTL_MS = 24 * 3600 * 1000;
-
-function cleanupProcessedEvents(): void {
-  const now = Date.now();
-  for (const [id, ts] of processedEventIds.entries()) {
-    if (now - ts > DEDUPLICATION_TTL_MS) {
-      processedEventIds.delete(id);
-    }
-  }
-}
+import { resolveEventKey } from '../events/event-key';
+import { claimProcessedEvent } from '../events/idempotency';
 
 export function createEmailSender(): IEmailSender {
   if (config.emailDriver === 'smtp') {
@@ -50,7 +39,8 @@ const VALID_TEMPLATES: EmailTemplate[] = [
 ];
 
 /**
- * Initialise l'écoute de l'événement email.send émis par MS1
+ * Initialise l'écoute de l'événement email.send émis par MS1.
+ * Idempotence persistante : processed_events n'est écrit qu'après un envoi réussi.
  */
 export async function initEmailSubscriptions(): Promise<void> {
   await eventBus.subscribe(
@@ -67,17 +57,11 @@ export async function initEmailSubscriptions(): Promise<void> {
         throw new Error(`Unknown email template: "${payload.template}". Message routé vers Dead-Letter Queue.`);
       }
 
-      const eventId = payload.eventId || (event as any).id || (event as any).eventId;
-      if (eventId) {
-        if (processedEventIds.has(eventId)) {
-          console.log(`[EmailConsumer] ℹ️ Événement dupliqué ignoré (eventId=${eventId}).`);
-          return;
-        }
-
-        if (processedEventIds.size >= MAX_PROCESSED_EVENTS) {
-          cleanupProcessedEvents();
-        }
-        processedEventIds.set(eventId, Date.now());
+      const eventId = resolveEventKey(event);
+      const alreadyProcessed = await prisma.processedEvent.findUnique({ where: { eventId } });
+      if (alreadyProcessed) {
+        console.log(`[EmailConsumer] ℹ️ Événement dupliqué ignoré (eventId=${eventId}).`);
+        return;
       }
 
       const code = payload.code ?? payload.data?.code;
@@ -97,13 +81,14 @@ export async function initEmailSubscriptions(): Promise<void> {
               payload.to
             )}. Message abandonné.`
           );
+          await claimProcessedEvent(eventId);
           return;
         }
       }
 
-      // Envoi sécurisé via le driver sélectionné
+      let sent = false;
       try {
-        await emailSender.send({
+        sent = await emailSender.send({
           to: payload.to,
           template: payload.template,
           code,
@@ -114,9 +99,17 @@ export async function initEmailSubscriptions(): Promise<void> {
       } catch (err: any) {
         console.error(
           `[EmailConsumer] Erreur lors de l'envoi de l'e-mail à ${maskEmail(payload.to)}:`,
-          err.message
+          err?.message || err
         );
+        throw err;
       }
+
+      if (!sent) {
+        console.error(`[EmailConsumer] Envoi refusé par le transport pour ${maskEmail(payload.to)}.`);
+        throw new Error('EMAIL_SEND_FAILED');
+      }
+
+      await claimProcessedEvent(eventId);
     },
     'q.ms5-notifications.email.send'
   );
