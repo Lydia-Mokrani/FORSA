@@ -61,6 +61,11 @@ export const config = {
   emailVerifyTtlSeconds: parseInt(process.env.EMAIL_VERIFY_TTL_SECONDS || '600', 10),
   emailRecoveryTtlSeconds: parseInt(process.env.EMAIL_RECOVERY_TTL_SECONDS || '900', 10),
   emailDefaultLocale: process.env.EMAIL_DEFAULT_LOCALE || 'fr',
+  emailMaxAttempts: Math.max(1, parseInt(process.env.EMAIL_MAX_ATTEMPTS || '5', 10)),
+  emailRetryBaseMs: Math.max(1000, parseInt(process.env.EMAIL_RETRY_BASE_MS || '60000', 10)),
+  emailRetryPollMs: Math.max(1000, parseInt(process.env.EMAIL_RETRY_POLL_MS || '15000', 10)),
+  emailSendLeaseMs: Math.max(1000, parseInt(process.env.EMAIL_SEND_LEASE_MS || '60000', 10)),
+  emailBatchSize: Math.max(1, parseInt(process.env.EMAIL_BATCH_SIZE || '20', 10)),
 
   eventBusDriver: (process.env.EVENT_BUS_DRIVER || 'rabbitmq') as 'rabbitmq' | 'memory',
   rabbitmqUrl: process.env.RABBITMQ_URL || 'amqp://guest:guest@localhost:5672',

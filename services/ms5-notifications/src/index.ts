@@ -11,6 +11,7 @@ import {
 import { initEmailSubscriptions } from './email-sender/email.consumer';
 import { initIngestSubscriptions } from './events/ingest.consumer';
 import { initBusinessEventSubscriptions } from './events/business-events.consumer';
+import { emailWorker } from './email-sender/email.worker';
 import { notificationRouter } from './routes/notification.routes';
 
 export const app = express();
@@ -76,14 +77,17 @@ export async function startServer(): Promise<any> {
         console.error('[MS5-Notifications] Erreur initialisation des consommateurs:', err.message);
       }
 
-      // 3. Démarrage du bot Telegram (Singleton)
+      // 3. Démarrage du worker d'envoi / réessai des e-mails persistés
+      emailWorker.start();
+
+      // 4. Démarrage du bot Telegram (Singleton)
       try {
         await startTelegramBot();
       } catch (err: any) {
         console.error('[MS5-Notifications] Erreur démarrage TelegramBot:', err.message);
       }
 
-      // 4. Enregistrement auprès de Consul
+      // 5. Enregistrement auprès de Consul
       try {
         await consul.register();
       } catch (err: any) {
@@ -96,6 +100,7 @@ export async function startServer(): Promise<any> {
 }
 
 export async function stopServer(): Promise<void> {
+  emailWorker.stop();
   stopTelegramBot();
   await consul.deregister().catch(() => {});
   if (server) {
