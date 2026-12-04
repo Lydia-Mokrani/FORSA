@@ -1,5 +1,5 @@
 # FORSA (فرصة) — Catalogue Officiel des Événements RabbitMQ
-**Version :** 2.0 (Contrat d'intégration unifié MS1, MS2, MS3, MS4, MS5)  
+**Version :** 2.1 (Contrat d'intégration unifié MS1, MS2, MS3, MS4, MS5)  
 **Exchange :** `forsa.events` (Type : `topic`, Durable)  
 **Convention de routage :** `<entité>.<action>` (ex: `user.registered`, `shop.created`, `offer.published`)  
 **Dead-Letter Queue :** `forsa.dlq` (après échec de traitement)  
@@ -24,16 +24,16 @@ interface EventEnvelope<T> {
 ## 2. Événements émis par MS1 (Accounts & Shops — Hambli Hiba)
 
 ### `user.registered`
-* **Rôle :** Informe MS5 pour l'envoi de l'e-mail de confirmation et la création du compte.
-* **Consommateurs :** MS5 (Notifications)
+* **Rôle :** Alimente la table `contacts` de MS5 (userId, email, fullName, role). N'envoie aucun e-mail à lui seul.
+* **Consommateurs :** MS5 (Notifications — `q.ms5-notifications.user.registered`)
+* **Statut producteur :** documenté dans ce catalogue mais absent du code MS1 à `origin/feature/ms1-accounts` (commit `552722e`) ; l'inscription y émet actuellement `email.send` (template `verify`).
 * **Payload :**
 ```json
 {
   "userId": "uuid",
   "email": "client@example.com",
   "fullName": "Karim Benali",
-  "role": "CUSTOMER",
-  "verificationToken": "token-hash-12345"
+  "role": "CUSTOMER"
 }
 ```
 
@@ -52,7 +52,7 @@ interface EventEnvelope<T> {
 
 ### `shop.created`
 * **Rôle :** Informe MS2 pour l'initialisation du snapshot de la boutique (`shop_snapshots`), ainsi que MS4/MS5.
-* **Consommateurs :** MS2 (Catalogue - initialisation snapshot), MS4, MS5
+* **Consommateurs :** MS2 (Catalogue - initialisation snapshot), MS4, MS5 (`q.ms5-notifications.shop.created` — table `shops`)
 * **Payload :**
 ```json
 {
@@ -207,49 +207,57 @@ interface EventEnvelope<T> {
 
 ### `reservation.created`
 * **Rôle :** Confirmation de commande client, traçabilité et alerte commerçant.
-* **Consommateurs :** MS4 (éligibilité future d'avis), MS5 (e-mail & notification push commerçant)
+* **Consommateurs :** MS4 (éligibilité future d'avis), MS5 (`q.ms5-notifications.reservations` — client + commerçant)
 * **Payload :**
 ```json
 {
   "reservationId": "uuid-reservation",
   "customerId": "uuid-client",
-  "customerEmail": "client@example.com",
-  "customerName": "Karim Benali",
   "shopId": "uuid-boutique",
   "offerId": "uuid-offre",
   "quantity": 2,
-  "totalPrice": 900,
-  "pickupCode": "FRS-8492",
-  "pickupDeadline": "2026-11-21T20:00:00.000Z"
+  "code": "FRS-8492"
+}
+```
+* **Note MS5 :** `code` est le code de retrait. Il n'est jamais journalisé et n'est envoyé qu'au client, jamais au commerçant.
+* **TODO MS5 :** le rappel de retrait n'est pas implémenté car `pickupDeadline` est absent de ce contrat.
+
+### `reservation.accepted`
+* **Rôle :** Le commerçant accepte la réservation.
+* **Consommateurs :** MS5 (`q.ms5-notifications.reservations` — client)
+* **Payload :**
+```json
+{
+  "reservationId": "uuid-reservation",
+  "customerId": "uuid-client",
+  "shopId": "uuid-boutique",
+  "offerId": "uuid-offre"
 }
 ```
 
 ### `reservation.picked_up`
 * **Rôle :** **Confirmation du retrait physique** : incrémente les compteurs de vente et ouvre le droit à l'avis client.
-* **Consommateurs :** MS1 (compteur profil boutique), MS2 (incrémentation `shop_snapshots.sales_count`), MS4 (déblocage avis), MS5 (notification)
+* **Consommateurs :** MS1 (compteur profil boutique), MS2 (incrémentation `shop_snapshots.sales_count`), MS4 (déblocage avis), MS5 (notification client)
 * **Payload :**
 ```json
 {
   "reservationId": "uuid-reservation",
   "customerId": "uuid-client",
   "shopId": "uuid-boutique",
-  "offerId": "uuid-offre",
-  "quantity": 2,
-  "completedAt": "2026-11-21T18:45:00.000Z"
+  "offerId": "uuid-offre"
 }
 ```
 
 ### `reservation.expired` / `reservation.cancelled` / `reservation.refused`
 * **Rôle :** Annulation ou expiration d'une réservation (restitution du stock via appel MS2 et trace no-show).
-* **Consommateurs :** MS2 (restitution stock via appel synchrone /internal), MS5 (Notifications)
+* **Consommateurs :** MS2 (restitution stock via appel synchrone /internal), MS5 (Notifications — client ; commerçant en plus pour `cancelled`)
 * **Payload :**
 ```json
 {
   "reservationId": "uuid-reservation",
   "customerId": "uuid-client",
   "shopId": "uuid-boutique",
-  "offerId": "uuid-offre",
-  "reason": "DEADLINE_PASSED"
+  "offerId": "uuid-offre"
 }
 ```
 
@@ -259,7 +267,8 @@ interface EventEnvelope<T> {
 
 ### `merchant.approved`
 * **Rôle :** Validation administrative des justificatifs légaux d'un commerce.
-* **Consommateurs :** MS1 (mise à jour statut), MS2 (activation des droits commerçant), MS5 (e-mail de félicitations)
+* **Consommateurs :** MS1 (mise à jour statut), MS2 (activation des droits commerçant), MS5 (`q.ms5-notifications.merchants` — e-mail de félicitations)
+* **Note MS5 :** émis par MS1 **et** MS4 ; déduplication métier via `merchant.approved:<shopId>:<decidedAt>`, une seule notification par décision.
 * **Payload :**
 ```json
 {
@@ -271,9 +280,25 @@ interface EventEnvelope<T> {
 }
 ```
 
+### `merchant.rejected`
+* **Rôle :** Refus administratif des justificatifs légaux d'un commerce.
+* **Consommateurs :** MS1 (statut `REJECTED`), MS5 (`q.ms5-notifications.merchants` — notification avec motif)
+* **Payload :**
+```json
+{
+  "merchantId": "uuid-commercant",
+  "shopId": "uuid-boutique",
+  "userId": "uuid-commercant",
+  "reason": "Documents illisibles",
+  "decidedAt": "2026-11-21T12:00:00.000Z"
+}
+```
+* **Note MS5 :** émis par MS1 et MS4 ; déduplication métier via `merchant.rejected:<shopId>:<decidedAt>`.
+
 ### `merchant.suspended`
 * **Rôle :** Déclenché automatiquement suite à 5 signalements vérifiés ou par un administrateur.
-* **Consommateurs :** MS1 (statut SUSPENDED), MS2 (masquage offres actives), MS3 (blocage commandes), MS5 (alerte)
+* **Consommateurs :** MS1 (statut SUSPENDED), MS2 (masquage offres actives), MS3 (blocage commandes), MS5 (`q.ms5-notifications.merchants` — alerte)
+* **Note MS5 :** émis par MS1 et MS4 ; déduplication métier via `merchant.suspended:<shopId>:<suspendedAt>`.
 * **Payload :**
 ```json
 {
@@ -286,16 +311,30 @@ interface EventEnvelope<T> {
 }
 ```
 
+### `merchant.reactivated`
+* **Rôle :** Réactivation d'un commerce précédemment suspendu.
+* **Consommateurs :** MS1 (statut `APPROVED`), MS2 (restauration des offres non expirées), MS5 (`q.ms5-notifications.merchants` — notification)
+* **Payload :**
+```json
+{
+  "merchantId": "uuid-commercant",
+  "shopId": "uuid-boutique",
+  "userId": "uuid-commercant",
+  "reactivatedAt": "2026-11-21T12:00:00.000Z"
+}
+```
+* **Note MS5 :** déduplication métier via `merchant.reactivated:<shopId>:<reactivatedAt>`.
+
 ### `offer.date_verified`
 * **Rôle :** Date OCR validée avec succès.
-* **Consommateurs :** MS2 (activation de l'offre `ACTIVE`), MS5 (notification)
+* **Consommateurs :** MS2 (activation de l'offre `ACTIVE`), MS5 (`q.ms5-notifications.offers` — notification commerçant)
 * **Payload :**
 ```json
 {
   "offerId": "uuid-offre",
   "shopId": "uuid-boutique",
   "verified": true,
-  "result": "MATCH",
+  "verifiedDate": "2026-12-31",
   "confidence": 0.94
 }
 ```
@@ -307,6 +346,7 @@ interface EventEnvelope<T> {
 ```json
 {
   "offerId": "uuid-offre",
+  "shopId": "uuid-boutique",
   "verified": false,
   "rejectionReason": "Date de péremption dépassée ou étiquette illisible"
 }
@@ -314,11 +354,12 @@ interface EventEnvelope<T> {
 
 ### `offer.manual_review`
 * **Rôle :** Indique que l'offre nécessite une revue visuelle humaine (confiance OCR moyenne).
-* **Consommateurs :** MS2 (maintien dans l'état `PENDING_VERIFICATION`)
+* **Consommateurs :** MS2 (maintien dans l'état `PENDING_VERIFICATION`), MS5 (notification commerçant)
 * **Payload :**
 ```json
 {
   "offerId": "uuid-offre",
+  "shopId": "uuid-boutique",
   "reason": "Faible indice de confiance OCR"
 }
 ```
@@ -335,3 +376,51 @@ interface EventEnvelope<T> {
   "totalReviews": 38
 }
 ```
+
+---
+
+## 6. Événements consommés par MS5 (Notifications)
+
+### Files et bindings
+
+| File durable | Routing keys (bindings exacts) |
+|--------------|--------------------------------|
+| `q.ms5-notifications.user.registered` | `user.registered` |
+| `q.ms5-notifications.shop.created` | `shop.created` |
+| `q.ms5-notifications.reservations` | `reservation.created`, `reservation.accepted`, `reservation.refused`, `reservation.cancelled`, `reservation.picked_up`, `reservation.expired` |
+| `q.ms5-notifications.merchants` | `merchant.approved`, `merchant.rejected`, `merchant.suspended`, `merchant.reactivated` |
+| `q.ms5-notifications.offers` | `offer.date_verified`, `offer.date_verified.rejected`, `offer.manual_review` |
+| file historique OTP | `email.send` |
+
+* Files `durable: true` déclarées au démarrage, DLX `forsa.dlq.exchange`, un binding exact par routing key (pas de wildcard). Les bindings sont rejoués après reconnexion.
+
+### Effets par événement
+| Événement | Destinataire | IN_APP | EMAIL |
+|-----------|--------------|--------|-------|
+| `user.registered` | — | — | — (upsert `contacts`) |
+| `shop.created` | — | — | — (upsert `shops`) |
+| `reservation.created` | client (`customerId` → `contacts`) + commerçant (`shopId` → `shops.userId`) | oui | oui |
+| `reservation.cancelled` | client + commerçant | oui | oui |
+| `reservation.accepted` / `refused` / `picked_up` / `expired` | client | oui | oui |
+| `merchant.*` | propriétaire (`userId` sinon `merchantId`) | oui | oui |
+| `offer.*` | propriétaire via `offerId`/`shopId` → `shops.userId` | oui | oui |
+
+* Le code de retrait n'est inclus que dans l'e-mail **client**, jamais dans l'e-mail commerçant ni dans les logs.
+* Contact ou boutique introuvable : avertissement **sans donnée personnelle**, e-mail ignoré, IN_APP conservé si `userId` connu. `offer.*` sans boutique : événement marqué traité, aucune notification.
+* Locale : `payload.locale` si présent, sinon `EMAIL_DEFAULT_LOCALE` (`fr`).
+
+### Idempotence
+* Clé = `eventId` du message ; à défaut, clé stable dérivée de `type` + payload canonique (`derived:<sha256>`).
+* L'écriture `processed_events` se fait **dans la même transaction** que les lignes `notifications` ; un échec annule l'ensemble et laisse le message rejouable.
+* `merchant.approved|rejected|suspended|reactivated` (émis par MS1 et MS4) utilisent une clé métier `business:<type>:<shopId>:<decidedAt|suspendedAt|reactivatedAt>`, avec repli sur `occurredAt`.
+
+### Envoi des e-mails et reprise
+* Lignes `channel = EMAIL`, `status = QUEUED`, `next_attempt_at = now` à la création.
+* Worker : claim atomique par `updateMany` (`status = QUEUED` et `next_attempt_at <= now`) qui avance `next_attempt_at` de `EMAIL_SEND_LEASE_MS` ; envoi seulement si `count === 1` (deux instances ne doublonnent pas).
+* Succès → `SENT`, `sent_at`, `last_error = null`. Échec → `attempts + 1`, `last_error`, backoff exponentiel `EMAIL_RETRY_BASE_MS × 2^(attempts-1)` plafonné à 1 h, puis `FAILED` à `EMAIL_MAX_ATTEMPTS` (défaut 5).
+* Le polling des lignes `QUEUED` reprend après redémarrage ; aucune file en mémoire.
+
+### Écarts connus
+* **Rappel de retrait non implémenté (TODO)** : `reservation.created` ne fournit pas `pickupDeadline`.
+* `user.registered` n'est pas encore publié par MS1 (voir §2) : `contacts` peut être alimenté en attendant via `scripts/seed-contacts.ts`.
+
