@@ -9,6 +9,7 @@ import {
   initTelegramBotSubscriptions,
 } from './telegram-bot/telegram.service';
 import { initEmailSubscriptions } from './email-sender/email.consumer';
+import { initIngestSubscriptions } from './events/ingest.consumer';
 import { notificationRouter } from './routes/notification.routes';
 
 export const app = express();
@@ -59,20 +60,28 @@ export async function startServer(): Promise<any> {
       // 1. Connexion au bus RabbitMQ
       try {
         await eventBus.connect();
-        await initTelegramBotSubscriptions();
-        await initEmailSubscriptions();
       } catch (err: any) {
         console.error('[MS5-Notifications] Erreur connexion EventBus:', err.message);
       }
 
-      // 2. Démarrage du bot Telegram (Singleton)
+      // 2. Enregistrement des consommateurs (déclarés même si le broker est
+      // momentanément indisponible : ils seront rebindés à la reconnexion)
+      try {
+        await initTelegramBotSubscriptions();
+        await initEmailSubscriptions();
+        await initIngestSubscriptions();
+      } catch (err: any) {
+        console.error('[MS5-Notifications] Erreur initialisation des consommateurs:', err.message);
+      }
+
+      // 3. Démarrage du bot Telegram (Singleton)
       try {
         await startTelegramBot();
       } catch (err: any) {
         console.error('[MS5-Notifications] Erreur démarrage TelegramBot:', err.message);
       }
 
-      // 3. Enregistrement auprès de Consul
+      // 4. Enregistrement auprès de Consul
       try {
         await consul.register();
       } catch (err: any) {
