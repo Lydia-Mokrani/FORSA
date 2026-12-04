@@ -4,6 +4,12 @@ dotenv.config();
 const nodeEnv = process.env.NODE_ENV || 'development';
 const isProduction = nodeEnv === 'production';
 
+const databaseUrl = process.env.DATABASE_URL || '';
+const jwtPublicKey = process.env.JWT_PUBLIC_KEY
+  ? process.env.JWT_PUBLIC_KEY.replace(/\\n/g, '\n')
+  : '';
+const jwtPublicKeyPath = process.env.JWT_PUBLIC_KEY_PATH || '';
+
 const telegramBotToken = process.env.TELEGRAM_BOT_TOKEN;
 const telegramBotUsername = process.env.TELEGRAM_BOT_USERNAME || 'forsa_auth_bot';
 
@@ -15,6 +21,12 @@ const smtpPass = process.env.SMTP_PASS;
 const mailFrom = process.env.MAIL_FROM || 'FORSA <no-reply@forsa.dz>';
 
 if (isProduction) {
+  if (!databaseUrl) {
+    throw new Error('FATAL: DATABASE_URL est obligatoire en production pour MS5.');
+  }
+  if (!jwtPublicKey && !jwtPublicKeyPath) {
+    throw new Error('FATAL: JWT_PUBLIC_KEY ou JWT_PUBLIC_KEY_PATH est obligatoire en production pour MS5.');
+  }
   if (!telegramBotToken) {
     throw new Error('FATAL: TELEGRAM_BOT_TOKEN est obligatoire en production pour MS5.');
   }
@@ -33,6 +45,9 @@ export const config = {
   isProduction,
   port: parseInt(process.env.PORT || '3005', 10),
   instanceId: process.env.INSTANCE_ID || 'ms5-notifications-1',
+  databaseUrl,
+  jwtPublicKey,
+  jwtPublicKeyPath,
 
   telegramBotToken: telegramBotToken || '',
   telegramBotUsername,
