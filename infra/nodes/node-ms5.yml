@@ -23,6 +23,10 @@ services:
       NODE_ENV: production
       PORT: 3005
       INSTANCE_ID: ${MS5_INSTANCE_ID:-ms5-notifications-1}
+      # Base de données PostgreSQL dédiée (S5)
+      DATABASE_URL: ${MS5_DATABASE_URL:?MS5_DATABASE_URL est obligatoire}
+      # Clé publique RS256 émise par MS1 pour valider les JWT localement
+      JWT_PUBLIC_KEY: ${JWT_PUBLIC_KEY}
       # Bot Telegram Officiel (Singleton poller)
       TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:?TELEGRAM_BOT_TOKEN requis pour MS5}
       TELEGRAM_BOT_USERNAME: ${TELEGRAM_BOT_USERNAME:?TELEGRAM_BOT_USERNAME requis}
