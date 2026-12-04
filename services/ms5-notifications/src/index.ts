@@ -10,6 +10,7 @@ import {
 } from './telegram-bot/telegram.service';
 import { initEmailSubscriptions } from './email-sender/email.consumer';
 import { initIngestSubscriptions } from './events/ingest.consumer';
+import { initBusinessEventSubscriptions } from './events/business-events.consumer';
 import { notificationRouter } from './routes/notification.routes';
 
 export const app = express();
@@ -70,6 +71,7 @@ export async function startServer(): Promise<any> {
         await initTelegramBotSubscriptions();
         await initEmailSubscriptions();
         await initIngestSubscriptions();
+        await initBusinessEventSubscriptions();
       } catch (err: any) {
         console.error('[MS5-Notifications] Erreur initialisation des consommateurs:', err.message);
       }

@@ -4,6 +4,7 @@ export interface RoutedEvent {
   eventId?: string;
   type?: string;
   name?: string;
+  occurredAt?: string;
   payload?: unknown;
   data?: unknown;
 }
@@ -44,4 +45,32 @@ export function resolveEventKey(event: RoutedEvent): string {
     .digest('hex');
 
   return `derived:${digest}`;
+}
+
+const MERCHANT_DECISION_EVENTS = new Set([
+  'merchant.approved',
+  'merchant.rejected',
+  'merchant.suspended',
+  'merchant.reactivated',
+]);
+
+/**
+ * MS1 et MS4 peuvent publier la même décision avec des eventId différents.
+ * Pour ces événements, la clé métier (routing key + shopId + horodatage de
+ * décision) garantit une seule notification par décision réelle.
+ */
+export function resolveBusinessEventKey(event: RoutedEvent): string {
+  const type = event.type || event.name || '';
+  const payload = (event.payload ?? event.data) as Record<string, unknown> | undefined;
+
+  if (MERCHANT_DECISION_EVENTS.has(type) && payload && typeof payload.shopId === 'string') {
+    const decisionAt =
+      payload.decidedAt ?? payload.suspendedAt ?? payload.reactivatedAt ?? event.occurredAt;
+
+    if (typeof decisionAt === 'string' && decisionAt.length > 0) {
+      return `business:${type}:${payload.shopId}:${decisionAt}`;
+    }
+  }
+
+  return resolveEventKey(event);
 }

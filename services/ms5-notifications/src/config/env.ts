@@ -60,6 +60,7 @@ export const config = {
   mailFrom,
   emailVerifyTtlSeconds: parseInt(process.env.EMAIL_VERIFY_TTL_SECONDS || '600', 10),
   emailRecoveryTtlSeconds: parseInt(process.env.EMAIL_RECOVERY_TTL_SECONDS || '900', 10),
+  emailDefaultLocale: process.env.EMAIL_DEFAULT_LOCALE || 'fr',
 
   eventBusDriver: (process.env.EVENT_BUS_DRIVER || 'rabbitmq') as 'rabbitmq' | 'memory',
   rabbitmqUrl: process.env.RABBITMQ_URL || 'amqp://guest:guest@localhost:5672',
