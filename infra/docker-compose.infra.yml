@@ -46,9 +46,8 @@ services:
     image: rabbitmq:3.13-management-alpine
     container_name: forsa-rabbitmq
     restart: unless-stopped
-    environment:
-      RABBITMQ_DEFAULT_USER: forsa_user
-      RABBITMQ_DEFAULT_PASS: forsa_password
+    env_file:
+      - .env
     ports:
       - "5672:5672"   # Protocole AMQP pour les microservices
       - "15672:15672" # Dashboard Web RabbitMQ (preuve pour le tuteur)
