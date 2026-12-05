@@ -5,7 +5,6 @@ import {
   Search,
   SlidersHorizontal,
   MapPin,
-  Bell,
   UserRound,
   ArrowRight,
   Clock,
@@ -16,6 +15,7 @@ import {
 import { CatalogueApi } from '../services/api';
 import { Category, Offer } from '../types';
 import { useLocation } from '../context/LocationContext';
+import { NotificationBell } from '../../notifications/NotificationBell';
 
 const CATEGORY_IMAGES: Record<string, string> = {
   epicerie:
@@ -278,13 +278,7 @@ export const HomePage: React.FC = () => {
               <span className="max-w-[160px] truncate">{location.label}</span>
             </button>
 
-            <button
-              type="button"
-              aria-label="Notifications"
-              className="flex h-[45px] w-[45px] items-center justify-center rounded-full text-[#0B2C25]"
-            >
-              <Bell size={22} />
-            </button>
+            <NotificationBell className="flex h-[45px] w-[45px] rounded-full text-[#0B2C25]" />
 
             <button
               type="button"

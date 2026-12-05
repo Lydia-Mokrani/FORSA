@@ -4,13 +4,15 @@ import { Link, Outlet } from 'react-router-dom';
 import { MapPin, UserRound } from 'lucide-react';
 import { MerchantSidebar } from './MerchantSidebar';
 import { LocationModal } from './LocationModal';
+import { NotificationsProvider, useNotifications } from '../../notifications/NotificationsProvider';
+import { NotificationBell } from '../../notifications/NotificationBell';
 
-export const ClientLayout: React.FC = () => {
+const ClientShell: React.FC = () => {
+  const { unreadCount } = useNotifications();
+
   return (
-    <div className="min-h-screen bg-[#FFFAF0] font-poppins text-[#0B2C25]">
-      <LocationModal />
-
-      <MerchantSidebar variant="client" />
+    <>
+      <MerchantSidebar variant="client" notificationsCount={unreadCount} />
 
       {/* Mobile header */}
       <header className="sticky top-0 z-40 flex items-center justify-between bg-[#0B2C25] px-5 py-4 text-white md:hidden">
@@ -23,6 +25,12 @@ export const ClientLayout: React.FC = () => {
             <MapPin size={21} />
           </Link>
 
+          <NotificationBell
+            className="flex"
+            iconClassName="size-[21px]"
+            align="right"
+          />
+
           <Link to="/profile" aria-label="Mon Profil">
             <UserRound size={21} />
           </Link>
@@ -32,6 +40,18 @@ export const ClientLayout: React.FC = () => {
       <main className="min-h-screen md:ml-[238px]">
         <Outlet />
       </main>
+    </>
+  );
+};
+
+export const ClientLayout: React.FC = () => {
+  return (
+    <div className="min-h-screen bg-[#FFFAF0] font-poppins text-[#0B2C25]">
+      <LocationModal />
+
+      <NotificationsProvider>
+        <ClientShell />
+      </NotificationsProvider>
     </div>
   );
 };
