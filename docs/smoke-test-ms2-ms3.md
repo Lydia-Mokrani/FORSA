@@ -2,8 +2,8 @@
 
 **Date :** 08/12/2026 · **Broker :** RabbitMQ 3.13 (Docker, `forsa` / `forsa_password`)
 **MS2 :** Django `b717b75` (`services/ms2-catalogue-django`, SQLite local, port 3002)
-**MS3 :** `feat/ms3-event-contract` (port 3003, `RABBITMQ_URL=amqp://forsa:forsa_password@localhost:5672`, `MS2_URL=http://localhost:3002`)
-**Script :** `%TEMP%\opencode\smoke-ms2-ms3.cjs` (Node, `amqplib` + `fetch`, JWT RS256 local)
+**MS3 :** validé sur **Node** (`feat/ms3-event-contract`, port 3003) **et** sur **Django** (`services/ms3-reservations-django/`, même scénario, **failures=0**)
+**Script :** `%TEMP%\opencode\smoke-ms2-ms3.cjs` (Node, `amqplib` + `fetch`, JWT RS256 local avec `iss=forsa-ms1-accounts`)
 
 ## Scénario exécuté
 
@@ -12,7 +12,14 @@
 3. **Redélivrance** : 2ᵉ `merchant.suspended` → aucun double release.
 4. **Expiration** (offre B, boutique séparée) : 1 PENDING + 1 ACCEPTED, publication `offer.expired {offerId, merchantId, shopId}` → MS3 n’annule que la PENDING.
 
-## Résultats (23 PASS / 1 différence de sémantique, contrat tranché)
+## Résultats
+
+- **Node MS3 :** 23 PASS / 1 différence de sémantique (raison PENDING) — contrat first-writer-wins figé ci-dessous.
+- **Django MS3 :** **24 PASS / 0 FAIL** (`failures=0`) sur le même scénario, broker réel. Détails Django spécifiques :
+  - `POST /api/reservations` passe par la vue racine : le GET descriptor est public, le POST exige l’auth DRF (claims MS1) — corrigé (`initialize_request`).
+  - Topologie DLQ alignée sur les queues existantes Node (`forsa.dlq.exchange` fanout + `forsa.dlq.queue`, sans `x-message-ttl`) pour réutiliser `ms3.*.events` sans `PRECONDITION_FAILED` ; sur broker neuf, le TTL MS2 reste possible.
+  - Réponses enveloppées `{data:{...}}` (parité MS2) et `totalPrice` Decimal `"1000.00"`.
+  - JWT de test signé avec `iss=forsa-ms1-accounts` (exigé par la vérification Django/MS1).
 
 | # | Contrôle | Résultat |
 |---|---|---|

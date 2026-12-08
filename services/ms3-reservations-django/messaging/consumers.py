@@ -170,23 +170,34 @@ def _declare_ms3_topology(channel: Any) -> None:
 
     MS2's ``declare_topology`` declares MS2 queues; MS3 needs its own durable
     queues (``ms3.shop.events`` / ``ms3.offer.events``) with DLQ bindings.
+
+    DLX note: the Node service (``@forsa/common`` on develop) declares its
+    queues with ``x-dead-letter-exchange=forsa.dlq.exchange`` and no TTL.
+    MS2 Django uses ``forsa.events.dlx`` + TTL on *its* queues. To reuse the
+    already-declared ``ms3.*.events`` queues without PRECONDITION_FAILED,
+    MS3 Django declares the exact Node arguments here. (On a fresh broker,
+    either value works as long as publisher and consumers agree.)
     """
     exchange_name = getattr(settings, "RABBITMQ_EXCHANGE", "forsa.events")
-    dlx_name = getattr(settings, "RABBITMQ_DLX", "forsa.events.dlx")
-    ttl_ms = int(getattr(settings, "RABBITMQ_MESSAGE_TTL_MS", 86400000))
+    # Node @forsa/common DLX name (existing ms3 queues were declared with it).
+    dlx_name = "forsa.dlq.exchange"
 
     channel.exchange_declare(exchange=exchange_name, exchange_type="topic", durable=True)
-    channel.exchange_declare(exchange=dlx_name, exchange_type="topic", durable=True)
+    # Node @forsa/common declares the DLX as fanout (single forsa.dlq.queue).
+    channel.exchange_declare(exchange=dlx_name, exchange_type="fanout", durable=True)
+
+    queue_name_dlq = "forsa.dlq.queue"
+    channel.queue_declare(queue=queue_name_dlq, durable=True)
+    channel.queue_bind(queue=queue_name_dlq, exchange=dlx_name, routing_key="")
 
     for queue_name, routing_keys in QUEUE_SPECS:
-        dlq_name = f"{queue_name}.dlq"
-        channel.queue_declare(queue=dlq_name, durable=True)
-        for routing_key in routing_keys:
-            channel.queue_bind(queue=dlq_name, exchange=dlx_name, routing_key=routing_key)
         channel.queue_declare(
             queue=queue_name,
             durable=True,
-            arguments={"x-dead-letter-exchange": dlx_name, "x-message-ttl": ttl_ms},
+            # No x-message-ttl: matches the Node @forsa/common declaration
+            # (durable + x-dead-letter-exchange only). Redeclaring with a TTL
+            # would PRECONDITION_FAILED on queues created by the Node service.
+            arguments={"x-dead-letter-exchange": dlx_name},
         )
         for routing_key in routing_keys:
             channel.queue_bind(queue=queue_name, exchange=exchange_name, routing_key=routing_key)
