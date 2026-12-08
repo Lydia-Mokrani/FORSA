@@ -19,7 +19,7 @@
 
 | Bloc | Score | Commentaire |
 |---|---:|---|
-| Back-end §5.3 | **~92 %** | Cycle de vie complet, events, jobs, suspension. 2 points partiels (historique client dans la liste, seuil no-show à figer). |
+| Back-end §5.3 | **~95 %** | Cycle de vie complet, events, jobs, suspension, seuil no-show et historique client conformes. |
 | Front MS3 §5.3 | **~80 %** | Toutes les pages/actions existent ; adresse non persistée, validation front sans zod. |
 | Livrables §4 | **~85 %** | Code, schéma, openapi, Docker, compose, env, seed, Postman, README. Reste : section rapport + preuve Docker. |
 | Conventions §6 | **~85 %** | Erreurs, pagination, UUID, UTC, rôles, `/internal`. Écarts : zod front, prix « best effort », CORS non prouvé via Traefik. |
@@ -47,8 +47,8 @@
 | Actions client : liste, détail, annulation | ✅ | `/mine`, `/:id`, `/:id/cancel` | — |
 | Release MS2 sur cancel/refuse/expire (idempotent) | ✅ | 3 tentatives ; idempotence portée par MS2 (`reservationId + type`) | Vérifier côté MS2 |
 | Job d'expiration planifié | ✅ | `setInterval(runExpiration, 60_000)` dans `index.ts` | — |
-| Compteur no-show interne + seuil | 🟡 | Compteur + blocage 7 j ; **seuil codé à 5** alors que §12.3 propose 3 | Trancher le seuil (§12.3) |
-| Historique client **et** commerçant | 🟡 | Commerçant : `/shop/history` ✅. Client : `GET /:id` inclut `statusHistory` ✅, mais `GET /mine` non | Ajouter l'historique à `/mine` ou documenter |
+| Compteur no-show interne + seuil | ✅ | Compteur + blocage 7 j ; seuil **3** (§12.3), configurable via `NO_SHOW_LIMIT` | — |
+| Historique client **et** commerçant | ✅ | Commerçant : `/shop/history` ; client : `GET /mine` et `GET /:id` incluent `statusHistory` | — |
 | Tables `reservations`, `reservation_status_history`, `customer_no_shows` | ✅ | `prisma/schema.prisma` (+ `shop_suspensions` en plus) | — |
 | Publie `reservation.created/accepted/refused/cancelled/picked_up/expired` | ✅ | `reservationEvents.service.ts`, `docs/events.md` | — |
 | Consomme `merchant.suspended` (annulation optionnelle des actives) | ✅ | `rabbitmq.service.ts` : annule `PENDING`, conserve `ACCEPTED` (accord MS4) | — |
@@ -172,7 +172,7 @@
 
 | Décision | Impact MS3 | Statut |
 |---|---|---|
-| §12.3 Seuil no-show (3 proposé) | Code à 5 | **À trancher** |
+| §12.3 Seuil no-show (3 proposé) | **Tranché : 3**, configurable `NO_SHOW_LIMIT` | ✅ |
 | §12.6 Délai d'expiration + fenêtre de retrait | Fallback 120 min en attendant MS2 | **À trancher** |
 | §12.7 Source des notes/ventes | MS3 publie `picked_up`, MS1/MS2/MS4 stockent | Dépend des autres |
 | Stratégie retries/DLQ (3 tentatives) | À corriger dans `@forsa/common` (impacte tous les services) | **À arbitrer équipe** |
@@ -188,8 +188,8 @@
 4. Exécuter la collection Postman sur un MS2 réel (preuve).
 
 **P1 — note**
-5. Trancher le seuil no-show (3 ou 5) et le documenter.
-6. Ajouter l'historique client à `/mine` (ou documenter le choix).
+5. ✅ Fait — Seuil no-show fixé à 3 (configurable).
+6. ✅ Fait — Historique client inclus dans `/mine`.
 7. Persister un snapshot boutique/adresse sur la réservation (ou l'assumer).
 8. Ajouter zod côté front (réservation).
 9. Déployer MS3 sur S3 + captures de preuve (Consul, Traefik, app).
@@ -206,7 +206,7 @@
 | Preuve | Commande / source |
 |---|---|
 | Build | `npm run build --workspace=packages/common && npm run build --workspace=services/ms3-reservations` |
-| Tests | `npm test --workspace=services/ms3-reservations` → 10/10 |
+| Tests | `npm test --workspace=services/ms3-reservations` → 11/11 |
 | Santé | `GET /health` → `{ status: "UP" }` |
 | OpenAPI | `services/ms3-reservations/openapi.yaml` |
 | Internal protégé | `GET /internal/reservations/picked-up` sans clé → `403` |

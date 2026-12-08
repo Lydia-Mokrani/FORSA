@@ -38,4 +38,8 @@ export const config = {
   // Fallback pickup window when MS2 does not expose pickupStart/pickupEnd.
   // This is a documented decision (see README) and can be changed via env.
   defaultPickupWindowMinutes: parseInt(process.env.DEFAULT_PICKUP_WINDOW_MINUTES || '120', 10),
+
+  // Number of no-shows before a customer is temporarily blocked.
+  // §12.3 of the technical plan proposes 3 (was hardcoded to 5).
+  noShowLimit: parseInt(process.env.NO_SHOW_LIMIT || '3', 10),
 };

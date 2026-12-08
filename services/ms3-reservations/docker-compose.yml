@@ -54,6 +54,7 @@ services:
       CONSUL_PORT:                  8500
       CORS_ORIGINS:                 ${CORS_ORIGINS:-http://localhost}
       DEFAULT_PICKUP_WINDOW_MINUTES: ${DEFAULT_PICKUP_WINDOW_MINUTES:-120}
+      NO_SHOW_LIMIT:                ${NO_SHOW_LIMIT:-3}
       JWT_PUBLIC_KEY_PATH:          /app/keys/public.pem
       JWT_PRIVATE_KEY_PATH:         /app/keys/private.pem
     volumes:

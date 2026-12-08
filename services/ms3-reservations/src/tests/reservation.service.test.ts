@@ -159,6 +159,36 @@ describe('ReservationService', () => {
     expect(tx.customerNoShow.create).not.toHaveBeenCalled();
   });
 
+  test('no-show blocks the customer at the configured threshold (3)', async () => {
+    mockedPrisma.reservation.findUnique.mockResolvedValue({
+      id: 'r5',
+      customerId: 'cust1',
+      shopId: 'shop1',
+      offerId: 'offer1',
+      quantity: 1,
+      status: 'ACCEPTED',
+    });
+    mockedMS2.releaseStock.mockResolvedValue({});
+    // 2 previous no-shows -> the 3rd reaches the §12.3 threshold.
+    tx.customerNoShow.findUnique.mockResolvedValue({ customerId: 'cust1', totalNoShows: 2 });
+
+    await ReservationService.changeStatus({
+      reservationId: 'r5',
+      toStatus: 'EXPIRED',
+      actorId: 'ms3-reservations',
+      actorRole: 'SYSTEM',
+      reason: 'CUSTOMER_NO_SHOW',
+    });
+
+    expect(tx.customerNoShow.update).toHaveBeenCalledWith({
+      where: { customerId: 'cust1' },
+      data: expect.objectContaining({
+        totalNoShows: { increment: 1 },
+        blockedUntil: expect.any(Date),
+      }),
+    });
+  });
+
   test('pickup is refused when the reservation was accepted during suspension', async () => {
     const now = Date.now();
     mockedPrisma.reservation.findUnique.mockResolvedValue({

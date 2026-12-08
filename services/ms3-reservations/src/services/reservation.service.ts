@@ -56,27 +56,11 @@ export class ReservationService {
     const record = await prisma.customerNoShow.findUnique({ where: { customerId } });
     if (
       record &&
-      record.totalNoShows >= 5 &&
+      record.totalNoShows >= config.noShowLimit &&
       record.blockedUntil &&
       record.blockedUntil > new Date()
     ) {
       throw new ForbiddenError('Customer is suspended from creating reservations');
-    }
-  }
-
-  // ---------------------------------------------------------------------------
-  // Helper: increment no‑show counter and apply 7‑day block when threshold is met
-  private static async incrementNoShow(customerId: string): Promise<void> {
-    const now = new Date();
-    const existing = await prisma.customerNoShow.findUnique({ where: { customerId } });
-    if (existing) {
-      const updates: any = { totalNoShows: { increment: 1 }, lastNoShowAt: now };
-      if (existing.totalNoShows + 1 >= 5) {
-        updates.blockedUntil = new Date(now.getTime() + 7 * 24 * 60 * 60 * 1000);
-      }
-      await prisma.customerNoShow.update({ where: { customerId }, data: updates });
-    } else {
-      await prisma.customerNoShow.create({ data: { customerId, totalNoShows: 1, lastNoShowAt: now } });
     }
   }
 
@@ -305,7 +289,7 @@ export class ReservationService {
         const existing = await tx.customerNoShow.findUnique({ where: { customerId: reservation.customerId } });
         if (existing) {
           const updates: any = { totalNoShows: { increment: 1 }, lastNoShowAt: now };
-          if (existing.totalNoShows + 1 >= 5) {
+          if (existing.totalNoShows + 1 >= config.noShowLimit) {
             updates.blockedUntil = new Date(now.getTime() + 7 * 24 * 60 * 60 * 1000);
           }
           await tx.customerNoShow.update({ where: { customerId: reservation.customerId }, data: updates });
