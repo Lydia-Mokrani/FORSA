@@ -27,9 +27,29 @@ async function startServer() {
   const app = express();
 
   // Global middlewares
-  app.use(cors());
+  app.use(
+    cors({
+      origin: config.corsOrigins
+        .split(',')
+        .map((o) => o.trim())
+        .filter(Boolean),
+    })
+  );
   app.use(express.json());
   app.use(loggerMiddleware);
+
+  // Root: friendly service descriptor (avoids a bare "Cannot GET /").
+  app.get('/', (_req, res) => {
+    res.status(200).json({
+      service: 'ms3-reservations',
+      status: 'UP',
+      endpoints: {
+        health: '/health',
+        reservations: '/api/reservations',
+        internal: '/internal/reservations',
+      },
+    });
+  });
 
   // Health endpoint
   app.get('/health', (_req, res) => {

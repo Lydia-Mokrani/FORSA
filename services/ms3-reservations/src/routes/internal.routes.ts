@@ -67,14 +67,18 @@ export function createInternalRouter(): Router {
       const cursorRaw = req.query.cursor ? String(req.query.cursor) : null;
       const cursor = cursorRaw ? decodeCursor(cursorRaw) : null;
       if (cursorRaw && !cursor) {
-        res.status(400).json({ error: 'INVALID_CURSOR', message: 'cursor is malformed' });
+        res.status(400).json({
+          error: { code: 'INVALID_CURSOR', message: 'cursor is malformed', details: [] },
+        });
         return;
       }
 
       const sinceRaw = req.query.since ? String(req.query.since) : null;
       const since = sinceRaw ? new Date(sinceRaw) : null;
       if (sinceRaw && (!since || Number.isNaN(since.getTime()))) {
-        res.status(400).json({ error: 'INVALID_SINCE', message: 'since must be an ISO 8601 date' });
+        res.status(400).json({
+          error: { code: 'INVALID_SINCE', message: 'since must be an ISO 8601 date', details: [] },
+        });
         return;
       }
 
