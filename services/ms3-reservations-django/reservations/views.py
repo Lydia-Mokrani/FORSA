@@ -67,9 +67,17 @@ def _require_approved_merchant(claims, *, allow_suspended: bool = False) -> str:
 
 
 class ReservationRootView(EnvelopeAPIView):
-    """GET /api/reservations/ descriptor + POST creates (same path, Node parity)."""
+    """GET /api/reservations/ descriptor + POST creates (same path, Node parity).
 
-    authentication_classes = ()
+    GET is public (descriptor); POST must run DRF authentication so the
+    delegated creation handler sees the MS1 claims.
+    """
+
+    def initialize_request(self, request, *args, **kwargs):
+        req = super().initialize_request(request, *args, **kwargs)
+        if req.method == "GET":
+            req.authenticators = ()
+        return req
 
     def get(self, request):
         return ok({
@@ -79,7 +87,7 @@ class ReservationRootView(EnvelopeAPIView):
         })
 
     def post(self, request):
-        # Delegate to the creation flow (auth enforced inside).
+        # Delegate to the creation flow (auth already resolved by DRF).
         return CreateReservationView().post(request)
 
 
