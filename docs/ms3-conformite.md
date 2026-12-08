@@ -39,13 +39,13 @@
 | Exigence | Statut | Preuve / écart | Action |
 |---|---|---|---|
 | Créer une réservation : client vérifié (e-mail) et non restreint | ✅ | `requireAuth` + `emailVerified === true` ; `canCreateReservation` vérifie `blockedUntil` | — |
-| Appeler MS2 `POST /internal/offers/:id/reserve` (atomique) avant de sauver | ✅ code · ⛔ réel | `MS2Service.reserveStock` appelé avant `prisma.reservation.create` | Dépend de MS2 |
+| Appeler MS2 `POST /internal/offers/:id/reserve` (atomique) avant de sauver | ✅ | `MS2Service.reserveStock` appelé avant `prisma.reservation.create` ; validé bout-en-bout vs MS2 Django `b717b75` (smoke test réel) | — |
 | Sauvegarder la réservation | ✅ | `reservation.service.ts` → `prisma.reservation.create` | — |
 | Code de retrait unique + QR data URL | ✅ | `pickupCode @unique`, retry sur `P2002`, `QRCode.toDataURL` | — |
 | Cycle `PENDING → ACCEPTED/REFUSED → PICKED_UP`, `CANCELLED`, `EXPIRED` | ✅ | `changeStatus` + table de transitions autorisées | — |
 | Actions commerçant : accept / refuse / pickup par code (ownership + statut) | ✅ | `pickupByCode` vérifie `shopId`, `pickup` exige `ACCEPTED` | — |
 | Actions client : liste, détail, annulation | ✅ | `/mine`, `/:id`, `/:id/cancel` | — |
-| Release MS2 sur cancel/refuse/expire (idempotent) | ✅ | 3 tentatives ; idempotence portée par MS2 (`reservationId + type`) | Vérifier côté MS2 |
+| Release MS2 sur cancel/refuse/expire (idempotent) | ✅ | 3 tentatives ; idempotence portée par MS2 (`reservationId + type`) ; annulation **first-writer-wins** (`updateMany` conditionnel, raison du 1ᵉʳ déclencheur, pas de 2ᵉ release) | — |
 | Job d'expiration planifié | ✅ | `setInterval(runExpiration, 60_000)` dans `index.ts` | — |
 | Compteur no-show interne + seuil | ✅ | Compteur + blocage 7 j ; seuil **3** (§12.3), configurable via `NO_SHOW_LIMIT` | — |
 | Historique client **et** commerçant | ✅ | Commerçant : `/shop/history` ; client : `GET /mine` et `GET /:id` incluent `statusHistory` | — |
@@ -55,7 +55,7 @@
 
 **Points forts hors spec mais attendus par le contrat :** `merchant.reactivated`, `offer.expired/hidden/rejected`, eventId UUIDv5 déterministe, routes de recovery internes, fenêtre de retrait de secours quand MS2 ne fournit pas `pickupStart`.
 
-**Écart d'intégration restant :** sans MS2, aucune création réelle n'aboutit (voulu : le stock doit être réservé atomiquement). Testé avec un mock MS2 : création → `PENDING`, fallback 120 min, annulation → release.
+**Intégration MS2 ↔ MS3 : validée (08/12/2026).** MS2 Django (`b717b75` + doc `18f5a4b`) expose `GET /internal/offers/:id` (`{ data }`, `expiresAt`, prix serveur), publie `offer.expired` (avec `shopId`), `offer.hidden` et `offer.rejected` une fois par vraie transition. Smoke test bout-en-bout avec RabbitMQ réel : **23 PASS** (réserve, prix serveur, `pickupEnd == expiresAt`, suspension→hidden→annulation+release, `offer.expired`→PENDING seulement, redélivrance sans double release). Voir `docs/smoke-test-ms2-ms3.md`. Règle d’annulation figée : idempotente, premier déclencheur gagne (`MERCHANT_SUSPENDED` ou `OFFER_WITHDRAWN`).
 
 ---
 
@@ -182,10 +182,9 @@
 ## 11. Plan d'action avant le freeze (10/12)
 
 **P0 — démo**
-1. MS2 : `GET /internal/offers/:id` + `pickupStart/pickupEnd` (ou valider le fallback 120 min).
-2. MS2 : émettre `offer.hidden` / `offer.rejected` / `offer.expired`.
-3. Merger #5 puis retarget/merger #6.
-4. Exécuter la collection Postman sur un MS2 réel (preuve).
+1. ✅ Fait — MS2 : `GET /internal/offers/:id` + `offer.hidden/rejected/expired` (Django `b717b75`, smoke test réel 23 PASS).
+2. Merger #5 puis retarget/merger #6.
+3. Exécuter la collection Postman sur un MS2 réel (preuve).
 
 **P1 — note**
 5. ✅ Fait — Seuil no-show fixé à 3 (configurable).
