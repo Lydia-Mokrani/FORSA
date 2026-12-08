@@ -1,9 +1,22 @@
 // Full reservation router (customer & merchant)
 import { Router, Request, Response } from 'express';
+import { z } from 'zod';
 import { requireAuth, requireRole, BadRequestError, ForbiddenError, NotFoundError } from '@forsa/common';
 import { prisma } from '../config/prisma';
 import { isShopSuspended } from '../services/shopSuspension.service';
 import { ReservationService } from '../services/reservation.service';
+import { parsePagination, paginatedResponse } from '../utils/pagination';
+
+const CreateReservationSchema = z.object({
+  // shopId / offerId are kept permissive (non-UUID demo ids are used in the UI).
+  shopId: z.string().min(1).max(100),
+  offerId: z.string().min(1).max(100),
+  quantity: z.coerce.number().int().positive(),
+  unitPrice: z.union([
+    z.string().regex(/^\d+(\.\d{1,2})?$/, 'unitPrice must be a decimal string'),
+    z.coerce.number().nonnegative(),
+  ]),
+});
 
 interface MerchantGuardOptions {
   /**
@@ -48,11 +61,17 @@ export const createReservationRouter = (publicKey: string) => {
     requireRole('CUSTOMER'),
     async (req: Request, res: Response, next) => {
       try {
-        const { shopId, offerId, quantity, unitPrice } = req.body;
+        const parsed = CreateReservationSchema.safeParse(req.body);
+        if (!parsed.success) {
+          throw new BadRequestError('Invalid reservation payload', parsed.error.issues as any);
+        }
+        const { shopId, offerId, quantity } = parsed.data;
+        const unitPrice = String(parsed.data.unitPrice);
+
         const user = req.user!;
         if (user.emailVerified !== true) throw new ForbiddenError('Verified email required');
         if (!user.sub) throw new ForbiddenError('Customer id required');
-        if (shopId && (await isShopSuspended(shopId))) {
+        if (await isShopSuspended(shopId)) {
           throw new ForbiddenError('Shop is suspended');
         }
         const reservation = await ReservationService.createReservation({
@@ -79,8 +98,18 @@ export const createReservationRouter = (publicKey: string) => {
     async (req: Request, res: Response, next) => {
       try {
         const user = req.user!;
-        const reservations = await prisma.reservation.findMany({ where: { customerId: user.sub } });
-        res.json(reservations);
+        const where = { customerId: user.sub };
+        const pg = parsePagination(req.query as Record<string, unknown>);
+        const [items, total] = await Promise.all([
+          prisma.reservation.findMany({
+            where,
+            orderBy: { createdAt: 'desc' },
+            skip: pg.skip,
+            take: pg.limit,
+          }),
+          prisma.reservation.count({ where }),
+        ]);
+        res.json(paginatedResponse(items, total, pg));
       } catch (err) {
         next(err);
       }
@@ -96,8 +125,18 @@ export const createReservationRouter = (publicKey: string) => {
     async (req: Request, res: Response, next) => {
       try {
         const shopId = await requireApprovedMerchant(req);
-        const reservations = await prisma.reservation.findMany({ where: { shopId } });
-        res.json(reservations);
+        const where = { shopId };
+        const pg = parsePagination(req.query as Record<string, unknown>);
+        const [items, total] = await Promise.all([
+          prisma.reservation.findMany({
+            where,
+            orderBy: { createdAt: 'desc' },
+            skip: pg.skip,
+            take: pg.limit,
+          }),
+          prisma.reservation.count({ where }),
+        ]);
+        res.json(paginatedResponse(items, total, pg));
       } catch (err) {
         next(err);
       }
@@ -112,11 +151,19 @@ export const createReservationRouter = (publicKey: string) => {
     async (req: Request, res: Response, next) => {
       try {
         const shopId = await requireApprovedMerchant(req);
-        const reservations = await prisma.reservation.findMany({
-          where: { shopId },
-          include: { statusHistory: true },
-        });
-        res.json(reservations);
+        const where = { shopId };
+        const pg = parsePagination(req.query as Record<string, unknown>);
+        const [items, total] = await Promise.all([
+          prisma.reservation.findMany({
+            where,
+            include: { statusHistory: { orderBy: { createdAt: 'asc' } } },
+            orderBy: { createdAt: 'desc' },
+            skip: pg.skip,
+            take: pg.limit,
+          }),
+          prisma.reservation.count({ where }),
+        ]);
+        res.json(paginatedResponse(items, total, pg));
       } catch (err) {
         next(err);
       }
@@ -130,7 +177,10 @@ export const createReservationRouter = (publicKey: string) => {
     requireRole('CUSTOMER'),
     async (req: Request, res: Response, next) => {
       try {
-        const reservation = await prisma.reservation.findUnique({ where: { id: req.params.id } });
+        const reservation = await prisma.reservation.findUnique({
+          where: { id: req.params.id },
+          include: { statusHistory: { orderBy: { createdAt: 'asc' } } },
+        });
         if (!reservation) throw new NotFoundError('Reservation not found');
         if (reservation.customerId !== req.user!.sub) throw new ForbiddenError('Access denied');
         res.json(reservation);

@@ -6,6 +6,7 @@ import crypto from 'crypto';
 import QRCode from 'qrcode';
 import { publishReservationEvent } from './reservationEvents.service';
 import { isShopSuspended } from './shopSuspension.service';
+import { config } from '../config/env';
 import { ReservationStatus } from '@prisma/client';
 
 /**
@@ -104,17 +105,47 @@ export class ReservationService {
     // 1. Validate customer block status
     await this.canCreateReservation(customerId);
 
-    // 2. Fetch offer – pickupStart is mandatory, pickupEnd may be missing (fallback to expiresAt)
-    const offer = await MS2Service.fetchOffer(offerId);
-    if (!offer.pickupStart) {
-      throw new BadRequestError('MS2 does not provide pickupStart – integration blocker');
+    // 2. Best-effort offer lookup.
+    // MS2 does not expose GET /internal/offers/:id yet, so we must not block
+    // reservation creation on it. When available we take the authoritative
+    // pickup window + discounted price from MS2; otherwise we fall back to a
+    // documented, configurable window (DEFAULT_PICKUP_WINDOW_MINUTES).
+    let offerData: any = null;
+    try {
+      const raw = await MS2Service.fetchOffer(offerId);
+      offerData = raw?.data ?? raw;
+    } catch (_) {
+      console.warn(
+        `[MS3] MS2 offer lookup unavailable for ${offerId} – falling back to configured pickup window.`
+      );
     }
-    const pickupEndRaw = offer.pickupEnd ?? offer.expiresAt;
-    if (!pickupEndRaw) {
-      throw new BadRequestError('MS2 does not provide pickupEnd or expiresAt – integration blocker');
+
+    const windowMs = config.defaultPickupWindowMinutes * 60 * 1000;
+    let pickupStart = new Date();
+    let pickupEnd = new Date(Date.now() + windowMs);
+
+    const startRaw = offerData?.pickupStart;
+    const endRaw = offerData?.pickupEnd ?? offerData?.expiresAt;
+    if (startRaw && !Number.isNaN(new Date(startRaw).getTime())) {
+      pickupStart = new Date(startRaw);
     }
-    const pickupStart = new Date(offer.pickupStart);
-    const pickupEnd = new Date(pickupEndRaw);
+    if (endRaw && !Number.isNaN(new Date(endRaw).getTime())) {
+      pickupEnd = new Date(endRaw);
+    }
+    if (pickupEnd <= pickupStart) {
+      pickupEnd = new Date(pickupStart.getTime() + windowMs);
+    }
+
+    // Server-side price validation: if MS2 provides the discounted price, it wins.
+    // Without MS2 we keep the client value but log the gap (no silent trust upstream).
+    const serverPriceRaw =
+      offerData?.discountedPrice ?? offerData?.discounted_price ?? offerData?.price;
+    let effectivePrice = priceNum;
+    if (serverPriceRaw != null && Number.isFinite(Number(serverPriceRaw))) {
+      effectivePrice = Number(serverPriceRaw);
+    } else {
+      console.warn(`[MS3] Price not verifiable for offer ${offerId} – using client-supplied unitPrice.`);
+    }
 
     // 3. Reserve stock in MS2 (idempotent)
     const reservationId = crypto.randomUUID();
@@ -160,7 +191,7 @@ export class ReservationService {
             shopId,
             offerId,
             quantity,
-            totalPrice: (priceNum * quantity).toFixed(2),
+            totalPrice: (effectivePrice * quantity).toFixed(2),
             status: 'PENDING',
             pickupCode,
             qrCodeData,
@@ -243,6 +274,7 @@ export class ReservationService {
     }
 
     // Perform the conditional status update, status‑history creation, and no‑show increment inside a Prisma transaction.
+    // A slightly larger timeout avoids spurious P2028 errors on slow local disks.
     await prisma.$transaction(async (tx: any) => {
       // Conditional status update ensures we only modify if the current status matches expected
       const updateResult = await tx.reservation.updateMany({
@@ -281,7 +313,7 @@ export class ReservationService {
           await tx.customerNoShow.create({ data: { customerId: reservation.customerId, totalNoShows: 1, lastNoShowAt: now } });
         }
       }
-    });
+    }, { timeout: 15000, maxWait: 10000 });
 
     // Emit event (best‑effort) after the transaction has committed.
     // Payload matches docs/events.md; eventId is deterministic (UUIDv5).
