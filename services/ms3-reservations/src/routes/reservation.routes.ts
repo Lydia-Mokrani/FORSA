@@ -31,7 +31,9 @@ async function requireApprovedMerchant(req: Request, opts: MerchantGuardOptions 
   const shopId = req.user!.shopId;
   if (!shopId) throw new BadRequestError('Merchant has no shopId');
 
-  const approved = req.user!.shopStatus === 'approved';
+  // MS1 emits the ShopStatus enum in upper-case (PENDING / APPROVED / …)
+  // while older local tokens used lower-case. Normalise before comparing.
+  const approved = String(req.user!.shopStatus ?? '').toLowerCase() === 'approved';
 
   if (opts.allowSuspended) {
     // Explicit pickup exception: approved OR currently suspended.
