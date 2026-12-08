@@ -1,34 +1,16 @@
-# MS5 — Notifications & Worker Service 👤 
+# MS5 — Notifications & Passerelle Telegram (Django)
 
-**Responsable :** maroa (Personne 5)  
-**Serveur de déploiement :** S5 (`10.0.0.15`)  
-**Port HTTP :** `3005`  
-**Base de données :** `forsa_ms5_notifications` (PostgreSQL 16 - Port 5432 sur S5)  
-**Routage Traefik :** `/api/notifications`  
+Microservice de notifications asynchrones (bot Telegram singleton + envoi d'e-mails transactionnels) pour la plateforme **FORSA** (module WAMS, Université de Boumerdès).
 
----
+## Stack technique
+- **Framework** : Python 3.12 + Django 5.2
+- **Bus d'événements** : RabbitMQ (`pika`) — consommation sur `q.ms5-notifications.*` et publication `telegram.contact.received` / `telegram.contact.rejected`
+- **Service Discovery** : Consul (enregistrement interne sans exposition Traefik)
+- **Serveur WSGI** : Gunicorn (`--workers 1` pour garantir l'unicité du poller Telegram)
 
-## 📌 Rôles et Responsabilités
-- **Centre de notifications in-app :** Stockage des alertes utilisateurs en base, historique, et statut lu/non-lu (`GET /api/notifications`, `PUT /api/notifications/:id/read`).
-- **Worker d'envoi d'e-mails (`Nodemailer`) :** Traitement en tâche de fond des e-mails transactionnels (confirmation de compte, confirmation de réservation avec QR code, alerte d'expiration).
-- **Communication temps réel :** Diffusion des notifications au frontend via Server-Sent Events (SSE) ou WebSockets.
+## Commandes utiles
 
----
-
-## 📡 Événements RabbitMQ Consommés (Exchange `forsa.events`)
-MS5 est le plus gros consommateur d'événements du projet :
-- `user.registered` (MS1) → Envoi de l'e-mail de bienvenue et validation d'adresse.
-- `offer.published` (MS2) → Envoi d'alertes aux clients ayant mis cette boutique en favoris.
-- `reservation.created` (MS3) → Envoi de l'e-mail de confirmation de commande avec les instructions de retrait.
-- `reservation.picked_up` (MS3) → Notification client invitant à déposer un avis sur son panier.
-- `reservation.expired` (MS3) → Alerte client sur le créneau manqué.
-- `merchant.approved` (MS4) → E-mail de félicitations au commerçant lui annonçant l'activation de son compte.
-- `merchant.suspended` (MS4) → E-mail urgent au commerçant l'informant du blocage de son compte suite aux signalements.
-
----
-
-## 📦 Bibliothèque partagée `@forsa/common`
-```typescript
-import { requireAuth, RabbitMQClient, ConsulRegistry, errorHandler } from '@forsa/common';
+```bash
+python manage.py start_consumer
+python manage.py test
 ```
-*(Utiliser le client RabbitMQ pour écouter les files avec routage automatique vers la Dead-Letter Queue en cas d'erreur).*

@@ -46,3 +46,11 @@ uploads/
 **/uploads/
 backups/
 **/backups/
+
+# Python
+__pycache__/
+*.py[cod]
+*.sqlite3
+db.sqlite3
+.venv/
+venv/
