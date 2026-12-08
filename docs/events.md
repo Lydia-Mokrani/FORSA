@@ -103,6 +103,17 @@ Published once per real `PENDING_VERIFICATION -> REJECTED` transition.
 MS3 cancels both `PENDING` and `ACCEPTED` reservations and then calls
 `POST /internal/offers/:id/release` to restore stock.
 
+### Reservation cancellation rule (MS3)
+
+`merchant.suspended` and `offer.hidden` can both target the same reservation.
+Cancellation is **idempotent and first-writer-wins**: the stored reason is the
+one of the first triggering event (`MERCHANT_SUSPENDED` or
+`OFFER_WITHDRAWN`); later events do not change the reservation status or the
+reason and must not call `POST /internal/offers/:id/release` a second time.
+Both reasons are valid. Reporting that needs a canonical cause should derive it
+at read time with `MERCHANT_SUSPENDED` taking precedence, without mutating the
+cancellation history.
+
 ### offer.sold_out
 Triggered when quantity_available reaches 0.
 Consumed by: MS5 (notifications)

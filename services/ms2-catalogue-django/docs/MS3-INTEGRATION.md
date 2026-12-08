@@ -127,6 +127,16 @@ périmés ne publient aucun événement.
 MS3 annule dans les deux cas les réservations `PENDING` **et** `ACCEPTED`, puis
 appelle `POST /internal/offers/{id}/release` pour restaurer le stock.
 
+### Règle commune : première annulation gagne
+
+`merchant.suspended` et `offer.hidden` peuvent viser la même réservation.
+L'annulation est **idempotente et first-writer-wins** : la raison enregistrée
+est celle du premier événement déclencheur (`MERCHANT_SUSPENDED` ou
+`OFFER_WITHDRAWN`) ; les événements suivants ne modifient ni le statut ni la
+raison et ne rappellent pas `/release`. Les deux valeurs sont valides. Un
+reporting nécessitant une cause canonique doit la dériver à la lecture, avec
+priorité à `MERCHANT_SUSPENDED`, sans réécrire l'historique.
+
 ---
 
 ## 4. Vérification
