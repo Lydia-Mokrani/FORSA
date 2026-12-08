@@ -12,7 +12,7 @@
 3. **Redélivrance** : 2ᵉ `merchant.suspended` → aucun double release.
 4. **Expiration** (offre B, boutique séparée) : 1 PENDING + 1 ACCEPTED, publication `offer.expired {offerId, merchantId, shopId}` → MS3 n’annule que la PENDING.
 
-## Résultats (23 PASS / 1 FAIL de sémantique)
+## Résultats (23 PASS / 1 différence de sémantique, contrat tranché)
 
 | # | Contrôle | Résultat |
 |---|---|---|
@@ -36,7 +36,7 @@
 | 18 | `offer.expired` → ACCEPTED **non** annulée | ✅ reste `ACCEPTED` |
 | 19 | Stock B final : qty=4, reserved=1 (seule la PENDING libérée) | ✅ |
 
-### Le seul FAIL : raison d’annulation de la PENDING
+### Différence de sémantique : raison de la PENDING annulée (contrat figé)
 
 Le script attendait `cancelReason=OFFER_WITHDRAWN` pour la réservation PENDING de l’offre A. En réel, elle vaut **`MERCHANT_SUSPENDED`** :
 
@@ -44,7 +44,17 @@ Le script attendait `cancelReason=OFFER_WITHDRAWN` pour la réservation PENDING 
 - Les deux messages arrivent presque en même temps ; la transition gagnante pour la PENDING est celle du consumer suspension (`updateMany` conditionnel sur le statut courant), donc `MERCHANT_SUSPENDED`.
 - **Aucun impact fonctionnel** : réservation bien annulée, stock bien libéré (qty=5, reserved=0), pas de double release. C’est uniquement la raison historisée qui dépend de l’ordre d’arrivée des deux events.
 
-**Décision à prendre (équipe) :** garder ce comportement (deux sources de vérité) ou dédupliquer — par ex. MS3 ne cancel `PENDING` que sur `offer.hidden` et ignore `merchant.suspended` pour les offres déjà cachées, ou inversement. Dans les deux cas le résultat métier est identique ; seul le `reason` change. À trancher avec Doua/MS4 avant le rapport.
+**Décision (MS2 + MS3, 08/12/2026) — contrat :**
+> L’annulation d’une réservation est idempotente. La raison enregistrée est celle du **premier** événement déclencheur (`MERCHANT_SUSPENDED` ou `OFFER_WITHDRAWN`) ; les événements suivants ne la modifient pas. Les deux valeurs sont valides.
+
+**Garantie côté MS3 (déjà en place, vérifiée dans le code) :**
+- `changeStatus` fait un `updateMany({ where: { id, status: current } })` dans une transaction Prisma ; si un autre consumer a déjà annulé la réservation, `count !== 1` → abort, **aucune réécriture** du statut ni de la raison, **aucun 2ᵉ release** MS2.
+- Le release MS2 n’est appelé qu’après une transition réussie (une seule fois par réservation).
+- Donc « première annulation gagne » est structurel, pas seulement observé.
+
+**Assertion recommandée pour les tests :** `reason ∈ {MERCHANT_SUSPENDED, OFFER_WITHDRAWN}` + exactement un appel à `/release`, plutôt qu’une raison fixe. Si un reporting a besoin d’une raison canonique, la dériver à la lecture (priorité `MERCHANT_SUSPENDED`) sans toucher au flux d’annulation.
+
+Aucun changement nécessaire côté MS2. À reporter dans `docs/events.md` (règle d’idempotence d’annulation).
 
 ## Preuves
 
