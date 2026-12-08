@@ -69,11 +69,11 @@ paths:
         - $ref: '#/components/parameters/Limit'
       responses:
         '200':
-          description: Paginated reservations
+          description: Paginated reservations with status history
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/PaginatedReservations'
+                $ref: '#/components/schemas/PaginatedReservationsWithHistory'
   /api/reservations/{id}:
     get:
       tags: [Customer]
@@ -361,6 +361,15 @@ components:
         items:
           type: array
           items: { $ref: '#/components/schemas/Reservation' }
+        page: { type: integer }
+        limit: { type: integer }
+        total: { type: integer }
+    PaginatedReservationsWithHistory:
+      type: object
+      properties:
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/ReservationWithHistory' }
         page: { type: integer }
         limit: { type: integer }
         total: { type: integer }

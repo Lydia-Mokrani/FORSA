@@ -103,6 +103,7 @@ export const createReservationRouter = (publicKey: string) => {
         const [items, total] = await Promise.all([
           prisma.reservation.findMany({
             where,
+            include: { statusHistory: { orderBy: { createdAt: 'asc' } } },
             orderBy: { createdAt: 'desc' },
             skip: pg.skip,
             take: pg.limit,

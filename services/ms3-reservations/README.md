@@ -150,7 +150,7 @@ Si MS2 fournit `discountedPrice`, il est utilisé et remplace la valeur du clien
 
 ### No-show
 
-Le compteur n'incrémente **que** pour `ACCEPTED → EXPIRED` avec `CUSTOMER_NO_SHOW`. Une expiration due à une suspension (`MERCHANT_SUSPENDED`) ou à la deadline sans faute client n'incrémente pas.
+Le compteur n'incrémente **que** pour `ACCEPTED → EXPIRED` avec `CUSTOMER_NO_SHOW`. Une expiration due à une suspension (`MERCHANT_SUSPENDED`) ou à la deadline sans faute client n'incrémente pas. Le seuil de blocage est **3 no-shows** (décision §12.3), configurable via `NO_SHOW_LIMIT` ; le client est ensuite bloqué 7 jours.
 
 ### Offres (MS2)
 
