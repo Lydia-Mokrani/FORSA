@@ -61,9 +61,47 @@ Consumed by: MS3 (cancel pending reservations), MS5 (notifications)
 ```json
 {
   "offerId":    "uuid",
-  "merchantId": "uuid"
+  "merchantId": "uuid",
+  "shopId":     "uuid"
 }
 ```
+
+MS3 behaviour: cancels `PENDING` reservations only (`reason = OFFER_EXPIRED`);
+`ACCEPTED` reservations keep their normal pickup-window expiry.
+
+### offer.hidden
+Triggered when offers are hidden by a merchant suspension (`merchant.suspended`).
+Consumed by: MS3, MS5
+
+```json
+{
+  "offerId":    "uuid",
+  "merchantId": "uuid",
+  "shopId":     "uuid"
+}
+```
+
+One event is published per offer that actually transitioned to `HIDDEN`
+(`ACTIVE` or `PENDING_VERIFICATION`); stale redeliveries publish nothing.
+MS3 cancels both `PENDING` and `ACCEPTED` reservations and then calls
+`POST /internal/offers/:id/release` to restore stock.
+
+### offer.rejected
+Triggered when verification rejects an offer (`offer.date_verified.rejected`,
+`verified: false`, or a packaged expiry-date mismatch).
+Consumed by: MS3, MS5
+
+```json
+{
+  "offerId":    "uuid",
+  "merchantId": "uuid",
+  "shopId":     "uuid"
+}
+```
+
+Published once per real `PENDING_VERIFICATION -> REJECTED` transition.
+MS3 cancels both `PENDING` and `ACCEPTED` reservations and then calls
+`POST /internal/offers/:id/release` to restore stock.
 
 ### offer.sold_out
 Triggered when quantity_available reaches 0.
