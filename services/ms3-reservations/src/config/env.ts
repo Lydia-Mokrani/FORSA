@@ -28,7 +28,18 @@ export const config = {
   consulPort: parseInt(process.env.CONSUL_PORT || '8500', 10),
   serviceHost: process.env.SERVICE_HOST || 'localhost',
 
-  internalApiKey: process.env.INTERNAL_API_KEY || 'forsa-internal-secret-token-2026',
+  // Shared secret for /internal/** and MS2 calls. No insecure fallback in
+  // production: INTERNAL_API_KEY must be set (same value on every service).
+  // The local dev default only applies outside production.
+  internalApiKey:
+    process.env.INTERNAL_API_KEY ||
+    (process.env.NODE_ENV === 'production'
+      ? (() => {
+          throw new Error(
+            '[MS3] INTERNAL_API_KEY is required in production (same shared secret on all services).'
+          );
+        })()
+      : 'forsa-internal-secret-token-2026'),
 
   uploadDir: process.env.UPLOAD_DIR || path.join(__dirname, '..', '..', 'uploads', 'documents'),
 
