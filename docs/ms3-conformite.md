@@ -1,8 +1,9 @@
 # MS3 — Matrice de conformité au cahier des charges
 
 **Périmètre :** MS3 Reservations (back-end, front, livrables, intégration).
-**Référence :** *FORSA — Team Technical Plan v1 (19/11/2026)*, §5.3 + §4, §6, §7, §8, §9, §11, §12.
+**Référence :** *FORSA — Team Technical Plan v1 (19/11/2026)*, §5.3 + §4, §6, §7, §8, §9, §11, §12. Lecture du cours *Web avancé et Microservices* (Dr Touazi) : composants typiques + Django MVT/ORM/venv/migrations.
 **Branche auditée :** `feat/ms3-event-contract` (PR #6) · **Date :** 08/12/2026.
+**Stack livrée :** `services/ms3-reservations-django/` — Django + DRF (même méthode que MS2 Django). L'ancien service Node (`services/ms3-reservations/`) reste dans le dépôt comme référence/smoke-test, mais n'est plus le livrable MS3.
 
 ## Légende
 
@@ -39,7 +40,7 @@
 | Exigence | Statut | Preuve / écart | Action |
 |---|---|---|---|
 | Créer une réservation : client vérifié (e-mail) et non restreint | ✅ | `requireAuth` + `emailVerified === true` ; `canCreateReservation` vérifie `blockedUntil` | — |
-| Appeler MS2 `POST /internal/offers/:id/reserve` (atomique) avant de sauver | ✅ | `MS2Service.reserveStock` appelé avant `prisma.reservation.create` ; validé bout-en-bout vs MS2 Django `b717b75` (smoke test réel) | — |
+| Appeler MS2 `POST /internal/offers/:id/reserve` (atomique) avant de sauver | ✅ | `reservations/ms2_client.reserve_stock` appelé avant création ORM ; validé bout-en-bout vs MS2 Django `b717b75` (smoke test réel Node, logique portée à l’identique en Django) | — |
 | Sauvegarder la réservation | ✅ | `reservation.service.ts` → `prisma.reservation.create` | — |
 | Code de retrait unique + QR data URL | ✅ | `pickupCode @unique`, retry sur `P2002`, `QRCode.toDataURL` | — |
 | Cycle `PENDING → ACCEPTED/REFUSED → PICKED_UP`, `CANCELLED`, `EXPIRED` | ✅ | `changeStatus` + table de transitions autorisées | — |
@@ -80,9 +81,9 @@
 
 | Élément | Statut | Preuve / écart |
 |---|---|---|
-| (a) Code du service | ✅ | `services/ms3-reservations/src` |
+| (a) Code du service | ✅ | `services/ms3-reservations-django/` (Django MVT : `config/`, `common/`, `reservations/`, `internal/`, `messaging/`) |
 | (b) Schéma de base | ✅ | `prisma/schema.prisma` + migrations |
-| (c) `openapi.yaml` | ✅ | `services/ms3-reservations/openapi.yaml` |
+| (c) `openapi.yaml` | ✅ | `services/ms3-reservations-django/openapi.yaml` |
 | (d) Pages front | 🟡 | Toutes présentes ; adresse non persistée, pas de zod |
 | (e) Collection Postman | ✅ | `postman/FORSA_MS3_Postman_Collection.json` (non exécutée) |
 | (f) Dockerfile + README | ✅ | `Dockerfile`, `docker-compose.yml`, `README.md` (build Docker non testé) |
@@ -145,7 +146,7 @@
 
 | Exigence | Statut | Preuve / écart |
 |---|---|---|
-| Dockerfile + compose par service | ✅ | `services/ms3-reservations/Dockerfile`, `docker-compose.yml` |
+| Dockerfile + compose par service | ✅ | `services/ms3-reservations-django/Dockerfile`, `docker-compose.yml` (api + consumers + expiration) |
 | Env : `CONSUL_URL`, `RABBITMQ_URL`, `DATABASE_URL`, `SERVICE_HOST`, `INTERNAL_API_KEY` | ✅ | `.env.example` |
 | Enregistrement Consul + health check `/health` | ✅ code | `ConsulRegistry` dans `index.ts` |
 | Tags Traefik, `/internal` exclu | ✅ code | `traefikPathPrefixes: ['/api/reservations']` + labels compose |
@@ -204,13 +205,15 @@
 
 | Preuve | Commande / source |
 |---|---|
-| Build | `npm run build --workspace=packages/common && npm run build --workspace=services/ms3-reservations` |
-| Tests | `npm test --workspace=services/ms3-reservations` → 11/11 |
-| Santé | `GET /health` → `{ status: "UP" }` |
-| OpenAPI | `services/ms3-reservations/openapi.yaml` |
+| Check Django | `python manage.py check` → *no issues* |
+| Tests Django | `python manage.py test tests` → 13/13 OK |
+| Migrations | `python manage.py migrate` (SQLite local / PostgreSQL prod) |
+| Santé | `GET /health` → `{ status: "healthy", ... }` (format MS2 Django) |
+| OpenAPI | `services/ms3-reservations-django/openapi.yaml` |
 | Internal protégé | `GET /internal/reservations/picked-up` sans clé → `403` |
 | Curseur | Pagination + `400 INVALID_CURSOR` |
 | Déterminisme eventId | UUIDv5 `reservation.picked_up` + même id → même UUID |
-| Seed | `npm run seed` → 3 réservations |
-| Postman | `postman/FORSA_MS3_Postman_Collection.json` |
+| Seed | `python manage.py seed_demo` → 3 réservations |
+| Postman | `services/ms3-reservations-django/postman/FORSA_MS3_Postman_Collection.json` |
 | Contrat events | `docs/events.md` (PR #5) |
+| Smoke test réel | `docs/smoke-test-ms2-ms3.md` (23 PASS, RabbitMQ réel) |
