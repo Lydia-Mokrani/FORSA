@@ -1,6 +1,6 @@
 # MS3 — Service Réservations
 
-**Responsable :** Rebahi Doua (`@Itshannahh`)
+**Responsable :** Mokrani May Lydia (`@Lydia-Mokrani`)
 **Serveur de déploiement :** S3 — port `3003`
 **Base de données :** `forsa_ms3_reservations` (PostgreSQL 16, propre au service)
 **Routage Traefik :** `/api/reservations` (les routes `/internal/**` ne sont **jamais** exposées par Traefik)
