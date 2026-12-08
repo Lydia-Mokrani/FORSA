@@ -22,8 +22,8 @@ Projet académique réalisé dans le cadre du module **WAMS (Web Architectures &
 | **MS1** | **Accounts & Shops** (Auth RS256, Profils, Justificatifs) | **Hambli Hiba** | [@hyb0hb](https://github.com/hyb0hb) | Serveur S1 (`10.0.0.11`) | `3001` |
 | **MS2** | **Catalogue & Search** (Offres, Géolocalisation, Stock atomique) | **Rebahi Doua** | [@Itshannahh](https://github.com/Itshannahh) | Serveur S2 (`10.0.0.12`) | `3002` |
 | **MS3** | **Reservations** (Réservations, QR Code, Validation retrait) | **Mokrani May Lydia** | [@Lydia-Mokrani](https://github.com/Lydia-Mokrani) | Serveur S3 (`10.0.0.13`) | `3003` |
-| **MS4** | **Trust & Moderation** (OCR Tesseract.js, Avis, Signalements) | **Rafes Maroua** | @Rafes-Maroua | Serveur S4 (`10.0.0.14`) | `3004` |
-| **MS5** | **Notifications & Worker** (E-mails Nodemailer, In-App SSE) | **Khoumeri Asma** | @Khoumeri-Asma | Serveur S5 (`10.0.0.15`) | `3005` |
+| **MS4** | **Trust & Moderation** (OCR Tesseract.js, Avis, Signalements) | **Khoumeri Asma** | @Khoumeri-Asma | Serveur S4 (`10.0.0.14`) | `3004` |
+| **MS5** | **Notifications & Worker** (E-mails Nodemailer, In-App SSE) | **Rafes Maroua** | @Rafes-Maroua | Serveur S5 (`10.0.0.15`) | `3005` |
 | **S0** | **Infrastructure & Passerelle** (Traefik v3, Consul, RabbitMQ) | Équipe FORSA | - | Serveur S0 (`10.0.0.10`) | `80`, `8500`, `5672` |
 
 ---
@@ -53,10 +53,10 @@ flowchart TD
         MS3["MS3: Reservations (@Lydia-Mokrani)"] --> DB3[(PostgreSQL 3)]
     end
     subgraph S4["Serveur S4 (10.0.0.14)"]
-        MS4["MS4: Trust & Moderation (Rafes Maroua)"] --> DB4[(PostgreSQL 4)]
+        MS4["MS4: Trust & Moderation (@Khoumeri-Asma)"] --> DB4[(PostgreSQL 4)]
     end
     subgraph S5["Serveur S5 (10.0.0.15)"]
-        MS5["MS5: Notifications & Worker (Khoumeri Asma)"] --> DB5[(PostgreSQL 5)]
+        MS5["MS5: Notifications & Worker (@Rafes-Maroua)"] --> DB5[(PostgreSQL 5)]
     end
 
     Traefik -->|/api/auth, /api/users, /api/shops| MS1
