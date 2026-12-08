@@ -466,6 +466,20 @@ export class ReservationService {
     if (now < reservation.pickupStart) throw new ForbiddenError('Pickup not yet allowed');
     if (now > reservation.pickupEnd) throw new ForbiddenError('Pickup window has passed');
 
+    // Suspension pickup exception: a suspended merchant may only finalise
+    // reservations that were ACCEPTED *before* the suspension started.
+    // Status alone is not enough — the acceptance timestamp is authoritative.
+    const suspension = await prisma.shopSuspension.findUnique({ where: { shopId: merchantId } });
+    const currentlySuspended =
+      !!suspension && !suspension.reactivatedAt && suspension.suspendedAt <= now;
+    if (currentlySuspended) {
+      if (!reservation.acceptedAt || reservation.acceptedAt >= suspension!.suspendedAt) {
+        throw new ForbiddenError(
+          'Pickup not allowed: reservation was not accepted before the merchant suspension'
+        );
+      }
+    }
+
     await this.changeStatus({
       reservationId,
       toStatus: 'PICKED_UP',
