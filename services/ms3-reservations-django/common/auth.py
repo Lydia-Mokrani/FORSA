@@ -236,7 +236,12 @@ def _resolve_effective_role(
     raw_roles: Any,
     raw_mode: Any,
 ) -> str:
-    """Resolve effective MS2 role from legacy ``role`` or MS1 ``roles`` + ``mode`` claims."""
+    """Resolve effective role from legacy ``role`` or MS1 ``roles`` + ``mode`` claims.
+
+    ADMIN first (MS1 contract v1.1): an admin navigates in customer mode but
+    must still pass requireRole('ADMIN'), e.g.
+    ``{role:'ADMIN', roles:['ADMIN'], mode:'customer'} -> ADMIN``.
+    """
     if raw_role is not None and (not isinstance(raw_role, str) or raw_role not in _VALID_ROLES):
         raise _invalid_token_error()
 
@@ -249,6 +254,10 @@ def _resolve_effective_role(
         ):
             raise _invalid_token_error()
         roles_list = raw_roles
+
+    # ADMIN priority — before any mode branch (admin tokens carry mode='customer').
+    if raw_role == "ADMIN" or (roles_list is not None and "ADMIN" in roles_list):
+        return "ADMIN"
 
     mode_str: str | None = None
     if raw_mode is not None:

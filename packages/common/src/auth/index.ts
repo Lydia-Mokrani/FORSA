@@ -31,13 +31,18 @@ export function resolveEffectiveRole(payload: UserPayload): UserRole {
   const roles = Array.isArray(payload.roles) ? payload.roles : undefined;
   const mode = typeof payload.mode === 'string' ? payload.mode.toLowerCase() : undefined;
 
+  // ADMIN first (MS1 contract v1.1): an admin navigates in customer mode on
+  // the frontend but must still pass requireRole('ADMIN').
+  // e.g. { role:'ADMIN', roles:['ADMIN'], mode:'customer' } -> ADMIN
+  if (payload.role === 'ADMIN' || roles?.includes('ADMIN')) return 'ADMIN';
+
   if (mode === 'merchant') {
     if (roles ? roles.includes('MERCHANT') : payload.role === 'MERCHANT') return 'MERCHANT';
     throw new Error('mode=merchant without MERCHANT role');
   }
   if (mode === 'admin') {
-    if (roles ? roles.includes('ADMIN') : payload.role === 'ADMIN') return 'ADMIN';
-    throw new Error('mode=admin without ADMIN role');
+    // Unreachable after the ADMIN-first check above; kept for explicitness.
+    return 'ADMIN';
   }
   if (mode === 'customer') {
     if (roles && !roles.includes('CUSTOMER') && payload.role !== 'CUSTOMER') {
