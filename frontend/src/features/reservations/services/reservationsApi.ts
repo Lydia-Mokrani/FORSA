@@ -1,19 +1,11 @@
 // frontend/src/features/reservations/services/reservationsApi.ts
 // API layer for MS3 reservations — native fetch, strictly aligned with backend MS3
 import type { Reservation, ReservationsApiResponse } from '../types';
+import { authFetch } from './authFetch';
 
-const API_BASE = import.meta.env.VITE_API_BASE_URL || 'http://localhost:3003';
-
-/** Retrieve the JWT token from localStorage (same convention as auth & catalogue API). */
-function getToken(): string | null {
-  // MS1 front wiring may store the access token under any of these keys;
-  // 'token' is the historic MS3/catalogue convention.
-  for (const key of ['token', 'accessToken', 'access_token', 'forsa_token']) {
-    const value = localStorage.getItem(key);
-    if (value) return value;
-  }
-  return null;
-}
+// Chemins relatifs par défaut : routés par le proxy Vite (dev) et Traefik (prod).
+// VITE_MS3_API_BASE_URL ne sert qu'au développement isolé de cette branche.
+const API_BASE = (import.meta.env.VITE_MS3_API_BASE_URL ?? '').replace(/\/+$/, '');
 
 /**
  * Unwrap a single-object MS3/MS2 response.
@@ -41,7 +33,6 @@ function unwrapObject(json: unknown): Record<string, unknown> {
 const MS2_BASE_CANDIDATES: Array<string | undefined> = [
   import.meta.env.VITE_MS2_API_BASE_URL,
   '',
-  'http://localhost:3002',
 ];
 
 type OfferEnrichment = Partial<Pick<Reservation, 'offerTitle' | 'shopName' | 'shopAddress' | 'shopDistance'>>;
@@ -276,12 +267,8 @@ export const ReservationsApi = {
     }
 
     try {
-      const token = getToken();
-      const res = await fetch(`${API_BASE}/api/reservations/mine`, {
-        headers: {
-          'Content-Type': 'application/json',
-          ...(token ? { Authorization: `Bearer ${token}` } : {}),
-        },
+      const res = await authFetch(`${API_BASE}/api/reservations/mine`, {
+        headers: { 'Content-Type': 'application/json' },
       });
 
       if (!res.ok) {
@@ -308,12 +295,8 @@ export const ReservationsApi = {
 
   /** GET /api/reservations/:id — returns one reservation */
   async getReservationById(id: string): Promise<Reservation> {
-    const token = getToken();
-    const res = await fetch(`${API_BASE}/api/reservations/${encodeURIComponent(id)}`, {
-      headers: {
-        'Content-Type': 'application/json',
-        ...(token ? { Authorization: `Bearer ${token}` } : {}),
-      },
+    const res = await authFetch(`${API_BASE}/api/reservations/${encodeURIComponent(id)}`, {
+      headers: { 'Content-Type': 'application/json' },
     });
 
     if (!res.ok) {
@@ -327,12 +310,8 @@ export const ReservationsApi = {
 
   /** GET /api/reservations/shop — merchant reservations */
   async getShopReservations(): Promise<Reservation[]> {
-    const token = getToken();
-    const res = await fetch(`${API_BASE}/api/reservations/shop`, {
-      headers: {
-        'Content-Type': 'application/json',
-        ...(token ? { Authorization: `Bearer ${token}` } : {}),
-      },
+    const res = await authFetch(`${API_BASE}/api/reservations/shop`, {
+      headers: { 'Content-Type': 'application/json' },
     });
 
     if (!res.ok) {
@@ -344,13 +323,9 @@ export const ReservationsApi = {
 
   /** POST /api/reservations/:id/accept */
   async acceptReservation(id: string): Promise<void> {
-    const token = getToken();
-    const res = await fetch(`${API_BASE}/api/reservations/${encodeURIComponent(id)}/accept`, {
+    const res = await authFetch(`${API_BASE}/api/reservations/${encodeURIComponent(id)}/accept`, {
       method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        ...(token ? { Authorization: `Bearer ${token}` } : {}),
-      },
+      headers: { 'Content-Type': 'application/json' },
     });
 
     if (!res.ok) {
@@ -365,12 +340,8 @@ export const ReservationsApi = {
 
   /** GET /api/reservations/shop/history — merchant reservation history */
   async getShopHistory(): Promise<Reservation[]> {
-    const token = getToken();
-    const res = await fetch(`${API_BASE}/api/reservations/shop/history`, {
-      headers: {
-        'Content-Type': 'application/json',
-        ...(token ? { Authorization: `Bearer ${token}` } : {}),
-      },
+    const res = await authFetch(`${API_BASE}/api/reservations/shop/history`, {
+      headers: { 'Content-Type': 'application/json' },
     });
 
     if (!res.ok) {
@@ -382,13 +353,9 @@ export const ReservationsApi = {
 
   /** POST /api/reservations/pickup — confirm pickup by QR/pickup code */
   async pickupByCode(code: string): Promise<void> {
-    const token = getToken();
-    const res = await fetch(`${API_BASE}/api/reservations/pickup`, {
+    const res = await authFetch(`${API_BASE}/api/reservations/pickup`, {
       method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        ...(token ? { Authorization: `Bearer ${token}` } : {}),
-      },
+      headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ pickupCode: code, code }),
     });
 
@@ -404,13 +371,9 @@ export const ReservationsApi = {
 
   /** POST /api/reservations/:id/refuse */
   async refuseReservation(id: string, reason?: string): Promise<void> {
-    const token = getToken();
-    const res = await fetch(`${API_BASE}/api/reservations/${encodeURIComponent(id)}/refuse`, {
+    const res = await authFetch(`${API_BASE}/api/reservations/${encodeURIComponent(id)}/refuse`, {
       method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        ...(token ? { Authorization: `Bearer ${token}` } : {}),
-      },
+      headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(reason ? { reason } : {}),
     });
 
@@ -430,14 +393,10 @@ export const ReservationsApi = {
    * Returns isForbidden: true if HTTP 403 occurs (already picked up or expired).
    */
   async cancelReservation(id: string): Promise<{ success: boolean; error?: string; isForbidden?: boolean }> {
-    const token = getToken();
     try {
-      const res = await fetch(`${API_BASE}/api/reservations/${id}/cancel`, {
+      const res = await authFetch(`${API_BASE}/api/reservations/${id}/cancel`, {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          ...(token ? { Authorization: `Bearer ${token}` } : {}),
-        },
+        headers: { 'Content-Type': 'application/json' },
       });
 
       if (!res.ok) {
@@ -488,14 +447,10 @@ export const ReservationsApi = {
     pickupStart?: string;
     pickupEnd?: string;
   }): Promise<{ success: boolean; data?: Reservation; error?: string }> {
-    const token = getToken();
     try {
-      const res = await fetch(`${API_BASE}/api/reservations`, {
+      const res = await authFetch(`${API_BASE}/api/reservations`, {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          ...(token ? { Authorization: `Bearer ${token}` } : {}),
-        },
+        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           shopId: params.shopId,
           offerId: params.offerId,

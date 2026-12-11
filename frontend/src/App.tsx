@@ -25,7 +25,6 @@ import { EditOfferPage } from './features/catalogue/pages/EditOfferPage';
 import { LoginPage } from './features/auth/LoginPage';
 import { ReservationScreen } from './features/reservations/ReservationScreen';
 import { MerchantReservationsPage } from './features/reservations/MerchantReservationsPage';
-import { MerchantQrPickupPage } from './features/reservations/MerchantQrPickupPage';
 
 export const App: React.FC = () => {
   return (
@@ -63,11 +62,6 @@ export const App: React.FC = () => {
             <Route
               path="/merchant/reservations"
               element={<MerchantReservationsPage />}
-            />
-
-            <Route
-              path="/merchant/qr-code"
-              element={<MerchantQrPickupPage />}
             />
           </Route>
 

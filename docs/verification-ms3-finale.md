@@ -145,3 +145,15 @@ npm run dev   # http://localhost:5173/merchant/qr-code
 2. **PR #6 (code)** : mergée seulement après accord de l’équipe (Maroua) puis retarget `develop`.
 3. **Preuve multi-serveur §9** : aucune capture Consul/Traefik/RabbitMQ produite — accès aux serveurs S0–S3 requis (artefacts prêts).
 4. **Token front MS1** non câblé côté login (voir §2) ; **consommateurs MS4/MS5** (avis après `picked_up`, notifications) hors périmètre Lydia, contrats figés dans `docs/events.md`.
+
+## 8. Addendum 11/12 — conformance front partagé (instructions responsable DevOps)
+
+Propriété exclusive `frontend/src/features/reservations/` appliquée, vérifiée par build vert (`tsc -b && vite build`) :
+
+1. **Fichiers partagés intacts** : `App.tsx` et `MerchantSidebar.tsx` restaurés à la base (diff vide) ; aucun autre fichier partagé touché. Les 4 parasites signalés (`forsa_icon/`, `main.local-backup.tsx`, `tsconfig.tsbuildinfo`, `vite-env.d.ts`) **n’existent pas sur cette branche** — rien à supprimer. Icônes uniquement dans `reservations/assets/`.
+2. **`reservationsApi.ts`** : plus aucun `http://localhost:3003` ni lecture directe du token ; appels via `authFetch` en chemins relatifs `/api/reservations/...`. Base relative par défaut (proxy Vite devops / Traefik prod) ; `VITE_MS3_API_BASE_URL` = dev isolé de cette branche uniquement (`.env.local` gitignoré).
+3. **`routes.tsx`** : `reservationClientRoutes` (`/reservations`, alias `/my-reservations`, `/reservations/:id`) et `reservationMerchantRoutes` (`/merchant/reservations` + `/merchant/qr-code`, gardés `roles={['MERCHANT']}` + `requireApprovedShop`), fragments JSX comme MS1 — noms attendus par l’`App.tsx` devops.
+4. **`navigation.ts`** : `reservationClientNav` / `reservationMerchantNav`, forme identique à `SidebarNavItem` (slots devops `client-reservations`/`merchant-reservations` déjà réservés).
+5. **Charte + retour** : palette `#0b2c25/#17664e/#fffaf0`/Poppins conservée ; aucun fil d’Ariane ; boutons retour remplacés par `<BackButton />` (détail, dashboard marchand, succès, page QR).
+
+**Écart documenté (branche)** : les modules partagés (`auth/services/authService`, `components/ui/BackButton`, `RequireRole`, `navigation/types`) existent sur `origin/devops`, pas sur cette branche (base ancienne), et `src/features/auth/*` est interdit en modification. Le dossier MS3 contient donc des équivalents locaux à signature identique (`services/authFetch.ts`, `components/BackButton.tsx`, `components/RequireRole.tsx`, interface locale dans `navigation.ts`), chacun avec un TODO de bascule d’import en une ligne à l’intégration DevOps. Conséquence visible sur cette branche : `/merchant/qr-code` n’est plus montée par l’`App.tsx` partagé restauré — elle est livrée dans `routes.tsx` pour le branchement devops.

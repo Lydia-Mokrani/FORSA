@@ -1,4 +1,5 @@
 import React from 'react';
+import { BackButton } from './components/BackButton';
 import type { Reservation } from './types';
 
 interface ReservationSuccessProps {
@@ -45,9 +46,7 @@ export const ReservationSuccess: React.FC<ReservationSuccessProps> = ({ onBack, 
         </div>
       )}
 
-      <button onClick={onBack} className="mt-4 px-4 py-2 bg-blue-500 text-white rounded">
-        Retour à la liste
-      </button>
+      <BackButton label="Retour à la liste" onClick={onBack} className="mt-4" />
     </div>
   );
 };

@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { BackButton } from './components/BackButton';
 import { ReservationsApi } from './services/reservationsApi';
 import { CancelReservationModal } from './CancelReservationModal';
 import type { Reservation } from './types';
@@ -83,7 +84,7 @@ export const ReservationDetail: React.FC<ReservationDetailProps> = ({ reservatio
         </button>
       )}
 
-      <button className="mt-4 px-4 py-2 bg-gray-300 rounded" onClick={onBack}>Retour</button>
+      <BackButton label="Retour" onClick={onBack} className="mt-4" />
 
       <CancelReservationModal
         isOpen={cancelling}

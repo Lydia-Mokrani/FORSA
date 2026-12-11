@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Html5Qrcode } from 'html5-qrcode';
+import { BackButton } from './components/BackButton';
 import { ReservationsApi } from './services/reservationsApi';
 import type { Reservation } from './types';
 
@@ -175,6 +176,7 @@ export const MerchantQrPickupPage: React.FC = () => {
 
   return (
     <div className="font-poppins text-[#0b2c25]">
+      <BackButton label="Retour aux réservations" to="/merchant/reservations" className="mb-4" />
       <h1 className="text-2xl font-bold mb-1">QR Code &amp; Codes de retrait</h1>
       <p className="text-sm text-[#78847f] mb-6">
         Scannez le QR code du client ou saisissez son code de retrait pour confirmer la récupération

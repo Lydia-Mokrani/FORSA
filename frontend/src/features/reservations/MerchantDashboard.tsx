@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { BackButton } from './components/BackButton';
 import { ReservationsApi } from './services/reservationsApi';
 import type { Reservation } from './types';
 
@@ -283,7 +284,7 @@ export const MerchantDashboard: React.FC<MerchantDashboardProps> = ({
         )}
       </section>
 
-      <button className="mt-4 px-4 py-2 bg-gray-300 rounded" onClick={onBack}>Retour</button>
+      <BackButton label="Retour" onClick={onBack} className="mt-4" />
     </div>
   );
 };

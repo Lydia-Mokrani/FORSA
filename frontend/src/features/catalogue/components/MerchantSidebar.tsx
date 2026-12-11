@@ -10,7 +10,6 @@ import {
   LogOut,
   MapPin,
   Bell,
-  QrCode,
 } from 'lucide-react';
 
 interface SidebarItem {
@@ -26,7 +25,6 @@ interface MerchantSidebarProps {
 const MERCHANT_ITEMS: SidebarItem[] = [
   { label: 'Tableau de bord', icon: LayoutGrid, to: '/merchant/dashboard' },
   { label: 'Réservations', icon: CalendarCheck, to: '/merchant/reservations' },
-  { label: 'Code QR', icon: QrCode, to: '/merchant/qr-code' },
   { label: 'Ajouter une offre', icon: Plus, to: '/merchant/create-offer' },
   { label: 'Avis', icon: Star },
   { label: 'Compte', icon: User },
