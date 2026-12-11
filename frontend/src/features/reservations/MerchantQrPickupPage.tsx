@@ -1,17 +1,21 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { Html5Qrcode } from 'html5-qrcode';
 import { ReservationsApi } from './services/reservationsApi';
 import type { Reservation } from './types';
 
 /**
  * Merchant QR pickup page — Figma "QR Code & Codes de retrait" (42:1922).
  *
- * - Scan QR (BarcodeDetector) or type the pickup code, then confirm.
+ * - Scan QR with html5-qrcode (all browsers, plan §3) — BarcodeDetector is
+ *   tried first when available for speed — or type the pickup code, then confirm.
  * - Active pickup codes table (ACCEPTED reservations) from the real MS3 API.
  * - Recent pickups table (PICKED_UP history).
  *
  * Backend: GET /api/reservations/shop, GET /api/reservations/shop/history,
  * POST /api/reservations/pickup { code }.
  */
+const QR_READER_ID = 'ms3-qr-reader';
+
 export const MerchantQrPickupPage: React.FC = () => {
   const [reservations, setReservations] = useState<Reservation[]>([]);
   const [history, setHistory] = useState<Reservation[]>([]);
@@ -25,6 +29,7 @@ export const MerchantQrPickupPage: React.FC = () => {
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const scanTimer = useRef<number | null>(null);
   const stream = useRef<MediaStream | null>(null);
+  const html5Scanner = useRef<Html5Qrcode | null>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -55,6 +60,15 @@ export const MerchantQrPickupPage: React.FC = () => {
     stream.current?.getTracks().forEach((track) => track.stop());
     stream.current = null;
     if (videoRef.current) videoRef.current.srcObject = null;
+
+    const scanner = html5Scanner.current;
+    html5Scanner.current = null;
+    if (scanner) {
+      // html5-qrcode stop() is async; fire-and-forget with catch for cleanup.
+      void scanner.stop().catch(() => undefined).finally(() => {
+        try { scanner.clear(); } catch { /* already cleared */ }
+      });
+    }
     setCameraActive(false);
   }, []);
 
@@ -62,44 +76,74 @@ export const MerchantQrPickupPage: React.FC = () => {
 
   const startScan = async () => {
     setScanError(null);
-    const Detector = (window as any).BarcodeDetector;
-    if (!Detector) {
-      setScanError('Scan caméra indisponible : saisir le code manuellement.');
-      return;
-    }
     if (!navigator.mediaDevices?.getUserMedia) {
       setScanError('Caméra indisponible : saisir le code manuellement.');
       return;
     }
-    try {
-      stream.current = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } });
-      const video = videoRef.current;
-      if (!video) {
-        stream.current?.getTracks().forEach((track) => track.stop());
-        stream.current = null;
+
+    // Fast path: native BarcodeDetector when the browser provides it.
+    const Detector = (window as any).BarcodeDetector;
+    if (Detector) {
+      try {
+        stream.current = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } });
+        const video = videoRef.current;
+        if (!video) {
+          stream.current?.getTracks().forEach((track) => track.stop());
+          stream.current = null;
+          return;
+        }
+        video.srcObject = stream.current;
+        await video.play();
+        const detector = new Detector({ formats: ['qr_code'] });
+        setCameraActive(true);
+        scanTimer.current = window.setInterval(async () => {
+          try {
+            const barcodes = await detector.detect(video);
+            if (barcodes?.length) {
+              const rawValue = barcodes[0].rawValue;
+              if (rawValue) {
+                setPickupCode(rawValue);
+                stopScan();
+              }
+            }
+          } catch {
+            /* keep scanning */
+          }
+        }, 500);
+        return;
+      } catch (e: any) {
+        // Fall through to html5-qrcode below.
+        stopScan();
+        setScanError(e?.message || 'Caméra indisponible : saisir le code manuellement.');
         return;
       }
-      video.srcObject = stream.current;
-      await video.play();
-      const detector = new Detector({ formats: ['qr_code'] });
+    }
+
+    // Compatible path (all browsers): html5-qrcode renders its own <video>.
+    try {
+      const scanner = new Html5Qrcode(QR_READER_ID);
+      html5Scanner.current = scanner;
       setCameraActive(true);
-      scanTimer.current = window.setInterval(async () => {
-        try {
-          const barcodes = await detector.detect(video);
-          if (barcodes?.length) {
-            const rawValue = barcodes[0].rawValue;
-            if (rawValue) {
-              setPickupCode(rawValue);
-              stopScan();
-            }
+      await scanner.start(
+        { facingMode: 'environment' },
+        { fps: 10, qrbox: { width: 240, height: 240 } },
+        (decodedText) => {
+          if (decodedText) {
+            setPickupCode(decodedText.trim());
+            stopScan();
           }
-        } catch {
-          /* keep scanning */
+        },
+        () => {
+          /* scanning errors are frequent; ignore */
         }
-      }, 500);
+      );
     } catch (e: any) {
       stopScan();
-      setScanError(e?.message || 'Caméra indisponible : saisir le code manuellement.');
+      setScanError(
+        e?.message
+          ? `Scan indisponible (${e.message}) : saisir le code manuellement.`
+          : 'Caméra indisponible : saisir le code manuellement.'
+      );
     }
   };
 
@@ -145,12 +189,15 @@ export const MerchantQrPickupPage: React.FC = () => {
         <section className="border border-[#dbf0dd] rounded-[20px] p-5 bg-[#fffaf0]">
           <h2 className="font-semibold mb-3">Scanner un QR Code</h2>
           <div className="rounded-[16px] border border-dashed border-[#b9d8be] bg-[#f3f8ee] p-4 text-center">
+            {/* Native BarcodeDetector path */}
             <video
               ref={videoRef}
               className={cameraActive ? 'w-full max-w-[420px] mx-auto rounded-[12px]' : 'hidden'}
               muted
               playsInline
             />
+            {/* html5-qrcode path (all browsers) — renders its own <video> here */}
+            {cameraActive && <div id={QR_READER_ID} className="w-full max-w-[420px] mx-auto [&_video]:rounded-[12px]" />}
             {!cameraActive && (
               <p className="text-sm text-[#78847f] py-10">
                 Placez le QR code du client devant la caméra
