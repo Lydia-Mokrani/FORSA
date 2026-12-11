@@ -6,7 +6,101 @@ const API_BASE = import.meta.env.VITE_API_BASE_URL || 'http://localhost:3003';
 
 /** Retrieve the JWT token from localStorage (same convention as auth & catalogue API). */
 function getToken(): string | null {
-  return localStorage.getItem('token');
+  // MS1 front wiring may store the access token under any of these keys;
+  // 'token' is the historic MS3/catalogue convention.
+  for (const key of ['token', 'accessToken', 'access_token', 'forsa_token']) {
+    const value = localStorage.getItem(key);
+    if (value) return value;
+  }
+  return null;
+}
+
+/**
+ * Unwrap a single-object MS3/MS2 response.
+ * Django MS3 wraps payloads in `{ data: {...} }` (MS2 parity) while the
+ * Node MS3 returned the bare object — accept both shapes.
+ */
+function unwrapObject(json: unknown): Record<string, unknown> {
+  if (json && typeof json === 'object') {
+    const obj = json as Record<string, unknown>;
+    const inner = obj.data;
+    if (inner && typeof inner === 'object' && !Array.isArray(inner)) {
+      return inner as Record<string, unknown>;
+    }
+    return obj;
+  }
+  return {};
+}
+
+// ---------------------------------------------------------------------------
+// MS2 enrichment (best effort)
+// MS3 stores only IDs (shopId/offerId). The display fields shown on the
+// customer list, detail and receipt (offer title, shop name/address —
+// cahier F3.26) come from the public MS2 offer, fetched read-only here.
+// ---------------------------------------------------------------------------
+const MS2_BASE_CANDIDATES: Array<string | undefined> = [
+  import.meta.env.VITE_MS2_API_BASE_URL,
+  '',
+  'http://localhost:3002',
+];
+
+type OfferEnrichment = Partial<Pick<Reservation, 'offerTitle' | 'shopName' | 'shopAddress' | 'shopDistance'>>;
+const offerEnrichmentCache = new Map<string, Promise<OfferEnrichment>>();
+
+function fetchOfferEnrichment(offerId: string): Promise<OfferEnrichment> {
+  const cached = offerEnrichmentCache.get(offerId);
+  if (cached) return cached;
+
+  const promise = (async (): Promise<OfferEnrichment> => {
+    for (const base of MS2_BASE_CANDIDATES) {
+      if (base === undefined) continue;
+      try {
+        const timeoutSignal = (AbortSignal as any).timeout?.(2500) as AbortSignal | undefined;
+        const res = await fetch(`${base}/api/offers/${encodeURIComponent(offerId)}`, {
+          signal: timeoutSignal,
+          headers: { 'Content-Type': 'application/json' },
+        });
+        if (!res.ok) continue;
+        const offer = unwrapObject(await res.json()) as Record<string, any>;
+        const shop = (offer.shop ?? {}) as Record<string, any>;
+        const enrichment: OfferEnrichment = {};
+        const title = offer.name || offer.title;
+        if (title) enrichment.offerTitle = String(title);
+        if (shop.name) enrichment.shopName = String(shop.name);
+        if (shop.address) enrichment.shopAddress = String(shop.address);
+        if (offer.distance !== undefined && offer.distance !== null) {
+          enrichment.shopDistance = String(offer.distance);
+        }
+        return enrichment;
+      } catch {
+        /* try the next candidate base */
+      }
+    }
+    return {};
+  })();
+
+  offerEnrichmentCache.set(offerId, promise);
+  return promise;
+}
+
+async function enrichReservations(list: Reservation[]): Promise<Reservation[]> {
+  return Promise.all(
+    list.map(async (item) => {
+      const needsEnrichment = !item.offerTitle || !item.shopName || !item.shopAddress;
+      const enrich: OfferEnrichment = needsEnrichment
+        ? await fetchOfferEnrichment(item.offerId)
+        : {};
+      const found = IN_MEMORY_MOCKS.find((m) => m.id === item.id);
+      return {
+        ...item,
+        offerTitle: item.offerTitle || found?.offerTitle || enrich.offerTitle,
+        shopName: item.shopName || found?.shopName || enrich.shopName,
+        shopAddress: item.shopAddress || found?.shopAddress || enrich.shopAddress,
+        shopDistance:
+          item.shopDistance || found?.shopDistance || enrich.shopDistance || enrich.shopAddress || '',
+      };
+    })
+  );
 }
 
 /** Normalise backend response: may wrap in { items }, { data }, or return a bare array. */
@@ -196,15 +290,7 @@ export const ReservationsApi = {
 
       const json = await res.json();
       const list = extractArray(json);
-      const enrichedList = list.map((item) => {
-        const found = IN_MEMORY_MOCKS.find((m) => m.id === item.id);
-        return {
-          ...item,
-          offerTitle: item.offerTitle || found?.offerTitle,
-          shopName: item.shopName || found?.shopName,
-          shopDistance: item.shopDistance || found?.shopDistance || 'Bab Ezzouar · 350 m',
-        };
-      });
+      const enrichedList = await enrichReservations(list);
       return { data: enrichedList, isFallback: false };
     } catch (err: unknown) {
       const message = err instanceof Error ? err.message : 'Connexion impossible au back-end';
@@ -234,7 +320,9 @@ export const ReservationsApi = {
       throw new Error(`Erreur serveur MS3 (${res.status})`);
     }
 
-    return (await res.json()) as Reservation;
+    const reservation = unwrapObject(await res.json()) as unknown as Reservation;
+    const [enriched] = await enrichReservations([reservation]);
+    return enriched ?? reservation;
   },
 
   /** GET /api/reservations/shop — merchant reservations */
@@ -425,7 +513,7 @@ export const ReservationsApi = {
         return { success: false, error: msg };
       }
 
-      const created = (await res.json()) as Reservation;
+      const created = unwrapObject(await res.json()) as unknown as Reservation;
       const enriched: Reservation = {
         ...created,
         offerTitle: created.offerTitle || params.offerTitle,
