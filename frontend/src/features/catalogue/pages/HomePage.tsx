@@ -18,7 +18,7 @@ import {
 
 import { CatalogueApi } from '../services/api';
 import { Category, Offer, OfferFilterParams } from '../types';
-import { useLocation } from '../context/LocationContext';
+import { useLocation } from '../../../context/LocationContext';
 import HomeSearchControls from '../components/HomeSearchControls';
 
 const CATEGORY_IMAGES: Record<string, string> = {

@@ -116,6 +116,178 @@ class ShopConsumerTests(TestCase):
         self.assertEqual(shop.sales_count, 27)
         self.assertEqual(shop.status, ShopStatus.ACTIVE)
 
+    def test_shop_updated_location_cleared_resets_stale_coordinates(self) -> None:
+        # MS1 geocoding failure: latitude/longitude are null and the explicit
+        # `locationCleared` flag tells MS2 not to keep the previous position.
+        shop = make_shop(latitude=36.7538, longitude=3.0588)
+
+        dispatch_queue_message(
+            "ms2.shop.events",
+            _envelope(
+                "shop.updated",
+                {
+                    "shopId": shop.id,
+                    "address": "Nouvelle adresse sans géocodage",
+                    "latitude": None,
+                    "longitude": None,
+                    "locationCleared": True,
+                },
+            ),
+        )
+
+        shop.refresh_from_db()
+        self.assertEqual(shop.address, "Nouvelle adresse sans géocodage")
+        self.assertEqual(shop.latitude, 0.0)
+        self.assertEqual(shop.longitude, 0.0)
+
+    def test_shop_updated_geocoded_coordinates_replace_old_position(self) -> None:
+        shop = make_shop(latitude=36.7538, longitude=3.0588)
+
+        dispatch_queue_message(
+            "ms2.shop.events",
+            _envelope(
+                "shop.updated",
+                {
+                    "shopId": shop.id,
+                    "latitude": 35.6971,
+                    "longitude": -0.6308,
+                    "locationCleared": False,
+                },
+            ),
+        )
+
+        shop.refresh_from_db()
+        self.assertAlmostEqual(shop.latitude, 35.6971)
+        self.assertAlmostEqual(shop.longitude, -0.6308)
+
+    def test_shop_updated_legacy_null_coordinates_clear_stale_position(self) -> None:
+        # Backward compatibility with MS1 payloads published before
+        # `locationCleared` existed: explicit nulls mean "unknown position".
+        shop = make_shop(latitude=36.7538, longitude=3.0588)
+
+        dispatch_queue_message(
+            "ms2.shop.events",
+            _envelope(
+                "shop.updated",
+                {
+                    "shopId": shop.id,
+                    "latitude": None,
+                    "longitude": None,
+                },
+            ),
+        )
+
+        shop.refresh_from_db()
+        self.assertEqual(shop.latitude, 0.0)
+        self.assertEqual(shop.longitude, 0.0)
+
+    def test_shop_updated_partial_null_only_clears_present_field(self) -> None:
+        # Node parity: `latitude: null` with no `longitude` key clears latitude
+        # to 0 and leaves longitude untouched (absent key => no change).
+        shop = make_shop(latitude=36.7538, longitude=3.0588)
+
+        dispatch_queue_message(
+            "ms2.shop.events",
+            _envelope(
+                "shop.updated",
+                {
+                    "shopId": shop.id,
+                    "latitude": None,
+                },
+            ),
+        )
+
+        shop.refresh_from_db()
+        self.assertEqual(shop.latitude, 0.0)
+        self.assertAlmostEqual(shop.longitude, 3.0588)
+
+    def test_shop_rating_updated_ms4_payload_leaves_sales_count_untouched(self) -> None:
+        # MS4's real payload is {shopId, averageRating, totalReviews}: no
+        # salesCount. MS2 must update the rating and keep its own sales_count.
+        shop = make_shop(status=ShopStatus.ACTIVE, average_rating=0.0)
+        ShopSnapshot.objects.filter(pk=shop.id).update(sales_count=12)
+
+        dispatch_queue_message(
+            "ms2.shop.events",
+            _envelope(
+                "shop.rating_updated",
+                {"shopId": shop.id, "averageRating": 4.65, "totalReviews": 38},
+            ),
+        )
+
+        shop.refresh_from_db()
+        self.assertAlmostEqual(shop.average_rating, 4.65)
+        self.assertEqual(shop.sales_count, 12)
+
+    def test_shop_created_accepts_ms1_raw_verification_status(self) -> None:
+        # MS1 `shop.created` publishes the raw `verification_status`
+        # (PENDING/APPROVED/REJECTED/SUSPENDED), while `shop.updated` and
+        # `shop.status_changed` publish the mapped status (ACTIVE/CLOSED/...).
+        # Both forms must map onto MS2's ShopStatus enum.
+        shop_id = str(uuid.uuid4())
+        dispatch_queue_message(
+            "ms2.shop.events",
+            _envelope(
+                "shop.created",
+                {
+                    "shopId": shop_id,
+                    "merchantId": str(uuid.uuid4()),
+                    "userId": str(uuid.uuid4()),
+                    "name": "Boulangerie La Rose",
+                    "address": "15 Rue Didouche Mourad, Alger",
+                    "latitude": 36.7689,
+                    "longitude": 3.0544,
+                    "phone": "+213550000011",
+                    "status": "APPROVED",
+                },
+            ),
+        )
+
+        self.assertEqual(ShopSnapshot.objects.get(pk=shop_id).status, ShopStatus.ACTIVE)
+
+    def test_shop_status_changed_tolerates_ms1_partial_variants(self) -> None:
+        # Real MS1 variants documented in docs/messages-inter-services.md:
+        # - merchant.rejected  -> {shopId, status, reason} only
+        # - merchant.suspended -> no shopStatus
+        # - merchant.approved  -> no reason
+        shop = make_shop(status=ShopStatus.CLOSED)
+
+        dispatch_queue_message(
+            "ms2.shop.events",
+            _envelope(
+                "shop.status_changed",
+                {"shopId": shop.id, "status": "REJECTED", "reason": "Dossier incomplet"},
+            ),
+        )
+        shop.refresh_from_db()
+        self.assertEqual(shop.status, ShopStatus.CLOSED)
+
+        dispatch_queue_message(
+            "ms2.shop.events",
+            _envelope(
+                "shop.status_changed",
+                {
+                    "shopId": shop.id,
+                    "merchantId": shop.merchant_id,
+                    "userId": shop.merchant_id,
+                    "status": "SUSPENDED",
+                    "reason": "Signalements repetes",
+                },
+            ),
+        )
+        shop.refresh_from_db()
+        self.assertEqual(shop.status, ShopStatus.SUSPENDED)
+
+        dispatch_queue_message(
+            "ms2.shop.events",
+            _envelope(
+                "shop.status_changed",
+                {"shopId": shop.id, "status": "ACTIVE", "shopStatus": "APPROVED"},
+            ),
+        )
+        shop.refresh_from_db()
+        self.assertEqual(shop.status, ShopStatus.ACTIVE)
+
 
 class MerchantConsumerTests(TestCase):
     def test_merchant_approved_and_rejected(self) -> None:

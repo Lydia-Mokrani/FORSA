@@ -229,17 +229,18 @@ MS2 action: Upserts `ShopSnapshot` immediately in MS2 database so merchant can c
 
 ### shop.updated
 Published by: MS1
-MS2 action: Updates local `ShopSnapshot` details.
+MS2 action: Updates local `ShopSnapshot` details. When `locationCleared` is `true` (or `latitude`/`longitude` are explicitly `null`), MS2 clears stale coordinates to `0` so the shop is excluded from proximity results until new coordinates are saved.
 
 ```json
 {
-  "shopId":     "uuid",
-  "merchantId": "uuid",
-  "name":       "Boulangerie Benali & Fils",
-  "address":    "14 Rue Didouche Mourad, Alger",
-  "latitude":   36.7725,
-  "longitude":  3.0588,
-  "status":     "ACTIVE"
+  "shopId":          "uuid",
+  "merchantId":      "uuid",
+  "name":            "Boulangerie Benali & Fils",
+  "address":         "14 Rue Didouche Mourad, Alger",
+  "latitude":        36.7725,
+  "longitude":       3.0588,
+  "locationCleared": false,
+  "status":          "ACTIVE"
 }
 ```
 
@@ -256,13 +257,15 @@ MS2 action: Updates local `ShopSnapshot.status`.
 
 ### shop.rating_updated
 Published by: MS4
-MS2 action: Updates `ShopSnapshot.average_rating` and `sales_count`.
+MS2 action: Updates `ShopSnapshot.average_rating`. `totalReviews` is accepted but not stored by MS2.
+
+`salesCount` is **not** part of this event. MS2 owns `sales_count`: it is seeded/updated from the MS1 shop snapshot and incremented on each `reservation.picked_up`, so a rating update must never overwrite it. The consumer still accepts an optional `salesCount` for backward compatibility with older publishers.
 
 ```json
 {
   "shopId":        "uuid",
   "averageRating": 4.5,
-  "salesCount":    120
+  "totalReviews":  38
 }
 ```
 

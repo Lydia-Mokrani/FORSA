@@ -67,7 +67,27 @@ const reviews = [
   },
 ];
 
-export const OfferDetailsPage: React.FC = () => {
+export interface OfferTrustPanelProps {
+  offerId: string;
+  shopId: string;
+}
+
+/**
+ * Slot MS4 : `features/trust` peut fournir `<OfferTrustPanel offerId shopId />`
+ * (avis + signalement) sans que MS2 importe ni modifie `features/trust`.
+ * L'intégrateur le passe via `createCatalogueClientRoutes({ OfferTrustPanel })`
+ * ou directement à la route `<OfferDetailsPage TrustPanel={...} />`.
+ */
+export type OfferTrustPanelComponent =
+  React.ComponentType<OfferTrustPanelProps>;
+
+export interface OfferDetailsPageProps {
+  TrustPanel?: OfferTrustPanelComponent;
+}
+
+export const OfferDetailsPage: React.FC<OfferDetailsPageProps> = ({
+  TrustPanel,
+}) => {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
   const routerLocation = useRouterLocation();
@@ -604,67 +624,89 @@ export const OfferDetailsPage: React.FC = () => {
                   </p>
                 </div>
 
-                {/* CUSTOMER REVIEWS */}
-                <div className="flex items-center gap-2">
-                  <h2 className="shrink-0 text-[15px] font-semibold text-[#0B2C25]">
-                    Avis des clients
-                  </h2>
+                {/*
+                  SLOT MS4 — avis + signalement.
+                  Tant que `features/trust` n'est pas branché, on conserve le
+                  rendu statique existant. Dès que MS4 fournit
+                  `<OfferTrustPanel offerId shopId />`, l'intégrateur passe le
+                  composant via `createCatalogueClientRoutes({ OfferTrustPanel })`.
+                */}
+                {TrustPanel ? (
+                  <TrustPanel offerId={offer.id} shopId={offer.shopId} />
+                ) : (
+                  <>
+                    {/* CUSTOMER REVIEWS */}
+                    <div className="flex items-center gap-2">
+                      <h2 className="shrink-0 text-[15px] font-semibold text-[#0B2C25]">
+                        Avis des clients
+                      </h2>
 
-                  <div className="h-px flex-1 bg-[rgba(11,44,37,0.15)]" />
+                      <div className="h-px flex-1 bg-[rgba(11,44,37,0.15)]" />
 
-                  <div className="flex shrink-0 items-center gap-[2px]">
-                    {Array.from({ length: 5 }).map((_, index) => (
-                      <Star
-                        key={index}
-                        size={13}
-                        fill="#EDBD4D"
-                        stroke="#EDBD4D"
-                      />
-                    ))}
-                  </div>
-
-                  {typeof shopRating === 'number' && (
-                    <span className="shrink-0 text-[12px] text-[rgba(11,44,37,0.71)]">
-                      {shopRating.toFixed(1)}
-                    </span>
-                  )}
-                </div>
-
-                {reviews.map((review) => (
-                  <div
-                    key={review.initials}
-                    className="flex items-start gap-3 rounded-[14px] border border-[rgba(11,44,37,0.10)] bg-white p-[14px]"
-                  >
-                    <div className="flex h-[34px] w-[34px] shrink-0 items-center justify-center rounded-full bg-[#DBF0DD] text-[11px] font-semibold text-[#17664E]">
-                      {review.initials}
-                    </div>
-
-                    <div className="flex min-w-0 flex-col gap-[3px]">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <p className="text-[13px] font-semibold text-[#0B2C25]">
-                          {review.name}
-                        </p>
-
-                        <div className="flex items-center gap-[2px]">
-                          {Array.from({ length: 5 }).map((_, index) => (
-                            <Star
-                              key={index}
-                              size={11}
-                              fill={
-                                index < review.rating ? '#EDBD4D' : 'none'
-                              }
-                              stroke="#EDBD4D"
-                            />
-                          ))}
-                        </div>
+                      <div className="flex shrink-0 items-center gap-[2px]">
+                        {Array.from({ length: 5 }).map((_, index) => (
+                          <Star
+                            key={index}
+                            size={13}
+                            fill="#EDBD4D"
+                            stroke="#EDBD4D"
+                          />
+                        ))}
                       </div>
 
-                      <p className="text-[12px] leading-normal text-[rgba(11,44,37,0.71)]">
-                        {review.comment}
-                      </p>
+                      {typeof shopRating === 'number' && (
+                        <span className="shrink-0 text-[12px] text-[rgba(11,44,37,0.71)]">
+                          {shopRating.toFixed(1)}
+                        </span>
+                      )}
                     </div>
-                  </div>
-                ))}
+
+                    {reviews.map((review) => (
+                      <div
+                        key={review.initials}
+                        className="flex items-start gap-3 rounded-[14px] border border-[rgba(11,44,37,0.10)] bg-white p-[14px]"
+                      >
+                        <div className="flex h-[34px] w-[34px] shrink-0 items-center justify-center rounded-full bg-[#DBF0DD] text-[11px] font-semibold text-[#17664E]">
+                          {review.initials}
+                        </div>
+
+                        <div className="flex min-w-0 flex-col gap-[3px]">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <p className="text-[13px] font-semibold text-[#0B2C25]">
+                              {review.name}
+                            </p>
+
+                            <div className="flex items-center gap-[2px]">
+                              {Array.from({ length: 5 }).map((_, index) => (
+                                <Star
+                                  key={index}
+                                  size={11}
+                                  fill={
+                                    index < review.rating ? '#EDBD4D' : 'none'
+                                  }
+                                  stroke="#EDBD4D"
+                                />
+                              ))}
+                            </div>
+                          </div>
+
+                          <p className="text-[12px] leading-normal text-[rgba(11,44,37,0.71)]">
+                            {review.comment}
+                          </p>
+                        </div>
+                      </div>
+                    ))}
+
+                    {/* REPORT OFFER */}
+                    <button
+                      type="button"
+                      className="flex w-fit items-center gap-[6px] pb-1 text-[12px] text-[rgba(11,44,37,0.71)] underline"
+                    >
+                      <Flag size={15} />
+                      Signaler cette offre
+                    </button>
+                  </>
+                )}
 
                 {/* BRING YOUR BAG REMINDER */}
                 <div className="flex items-center gap-3 rounded-[14px] bg-[#DBF0DD] p-4">
@@ -678,15 +720,6 @@ export const OfferDetailsPage: React.FC = () => {
                     limitons nos déchets !
                   </p>
                 </div>
-
-                {/* REPORT OFFER */}
-                <button
-                  type="button"
-                  className="flex w-fit items-center gap-[6px] pb-1 text-[12px] text-[rgba(11,44,37,0.71)] underline"
-                >
-                  <Flag size={15} />
-                  Signaler cette offre
-                </button>
               </div>
             )}
           </div>

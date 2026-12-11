@@ -21,7 +21,7 @@ import {
 
 import { CatalogueApi } from '../services/api';
 import { Category, Offer, OfferFilterParams } from '../types';
-import { useLocation } from '../context/LocationContext';
+import { useLocation } from '../../../context/LocationContext';
 
 const SUGGESTED_SEARCHES = [
   'Pain complet',
@@ -55,7 +55,8 @@ const getDistance = (
     typeof lat2 !== 'number' ||
     typeof lng2 !== 'number' ||
     !Number.isFinite(lat2) ||
-    !Number.isFinite(lng2)
+    !Number.isFinite(lng2) ||
+    (lat2 === 0 && lng2 === 0)
   ) {
     return null;
   }

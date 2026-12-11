@@ -14,6 +14,10 @@ export const MyOffersPage: React.FC = () => {
     setLoading(true);
     CatalogueApi.getMyOffers()
       .then((res) => setOffers(res.data))
+      .catch((err: unknown) => {
+        console.error('Unable to load merchant offers:', err);
+        setOffers([]);
+      })
       .finally(() => setLoading(false));
   };
 

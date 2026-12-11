@@ -19,7 +19,7 @@ import 'leaflet/dist/leaflet.css';
 
 import { CatalogueApi } from '../services/api';
 import { Offer } from '../types';
-import { useLocation } from '../context/LocationContext';
+import { useLocation } from '../../../context/LocationContext';
 
 type ShopGroup = {
   shop: Offer['shop'];
@@ -28,6 +28,11 @@ type ShopGroup = {
 
 const formatPrice = (price: number) =>
   `${new Intl.NumberFormat('fr-FR').format(price)} DA`;
+
+const hasValidCoordinates = (shop: Offer['shop']) =>
+  Number.isFinite(shop.latitude) &&
+  Number.isFinite(shop.longitude) &&
+  !(shop.latitude === 0 && shop.longitude === 0);
 
 const getDistance = (
   lat1: number,
@@ -50,7 +55,11 @@ const getDistance = (
   return earthRadius * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
 };
 
-const formatDistance = (distance: number) => {
+const formatDistance = (distance: number | null) => {
+  if (distance === null) {
+    return 'Position à confirmer';
+  }
+
   if (distance < 1) {
     return `${Math.round(distance * 1000)} m`;
   }
@@ -214,13 +223,16 @@ export const ShopsMapViewPage: React.FC = () => {
 
   const selectedOffer = selectedShop?.offers[0] ?? null;
 
-  const getShopDistance = (shop: Offer['shop']) =>
-    getDistance(
+  const getShopDistance = (shop: Offer['shop']) => {
+    if (!hasValidCoordinates(shop)) return null;
+
+    return getDistance(
       location.lat,
       location.lng,
       shop.latitude,
       shop.longitude,
     );
+  };
 
   const resetFilters = () => {
     setSearchInput('');
@@ -297,11 +309,7 @@ export const ShopsMapViewPage: React.FC = () => {
     markersRef.current = {};
 
     filteredShops.forEach(({ shop }) => {
-      if (
-        !Number.isFinite(shop.latitude) ||
-        !Number.isFinite(shop.longitude) ||
-        (shop.latitude === 0 && shop.longitude === 0)
-      ) {
+      if (!hasValidCoordinates(shop)) {
         return;
       }
 
@@ -340,12 +348,7 @@ export const ShopsMapViewPage: React.FC = () => {
 
     if (filteredShops.length > 0) {
       const validCoordinates = filteredShops
-        .filter(
-          ({ shop }) =>
-            Number.isFinite(shop.latitude) &&
-            Number.isFinite(shop.longitude) &&
-            !(shop.latitude === 0 && shop.longitude === 0),
-        )
+        .filter(({ shop }) => hasValidCoordinates(shop))
         .map(({ shop }) => [shop.latitude, shop.longitude] as L.LatLngTuple);
 
       if (validCoordinates.length > 1) {
@@ -359,6 +362,8 @@ export const ShopsMapViewPage: React.FC = () => {
 
   const handleSelectShop = (shop: Offer['shop']) => {
     setSelectedShopId(shop.id);
+
+    if (!hasValidCoordinates(shop)) return;
 
     const map = mapInstanceRef.current;
 
@@ -391,8 +396,10 @@ export const ShopsMapViewPage: React.FC = () => {
 
     const bounds = map.getBounds();
 
-    const visibleShops = filteredShops.filter(({ shop }) =>
-      bounds.contains([shop.latitude, shop.longitude]),
+    const visibleShops = filteredShops.filter(
+      ({ shop }) =>
+        hasValidCoordinates(shop) &&
+        bounds.contains([shop.latitude, shop.longitude]),
     );
 
     if (visibleShops.length > 0) {

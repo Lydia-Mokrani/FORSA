@@ -180,10 +180,31 @@ def handle_shop_event(event_type: str, payload: dict[str, Any]) -> None:
             existing.name = payload["name"]
         if payload.get("address") is not None:
             existing.address = payload["address"]
-        if payload.get("latitude") is not None:
-            existing.latitude = float(payload["latitude"])
-        if payload.get("longitude") is not None:
-            existing.longitude = float(payload["longitude"])
+
+        # MS1 (commit 8238ca8) geocodes address changes server-side. When
+        # geocoding fails it sends latitude/longitude = null together with
+        # `locationCleared: true`. The snapshot columns are NOT NULL (Prisma
+        # parity), so a null is stored as 0 — the exact value Node wrote via
+        # `Number(null)` — instead of keeping stale coordinates. Radius/distance
+        # searches then naturally push the shop out of range.
+        #
+        # Per-field parity with Node: a present-but-null coordinate clears that
+        # field; an absent key leaves it untouched. `locationCleared` forces
+        # both fields to 0 even if one key is omitted.
+        if payload.get("locationCleared") is True:
+            existing.latitude = 0.0
+            existing.longitude = 0.0
+            logger.info(
+                "Cleared stale coordinates for shop %s (locationCleared).",
+                shop_id,
+            )
+        else:
+            if "latitude" in payload:
+                value = payload["latitude"]
+                existing.latitude = 0.0 if value is None else float(value)
+            if "longitude" in payload:
+                value = payload["longitude"]
+                existing.longitude = 0.0 if value is None else float(value)
         if mapped_status is not None:
             existing.status = mapped_status
         merchant_id = payload.get("merchantId") or payload.get("userId")
@@ -193,6 +214,11 @@ def handle_shop_event(event_type: str, payload: dict[str, Any]) -> None:
         return
 
     if event_type == "shop.rating_updated":
+        # MS4 publishes {shopId, averageRating, totalReviews}. `salesCount` is
+        # NOT part of that contract: sales_count is owned by MS2 and incremented
+        # on each reservation.picked_up, so a rating update must never reset it.
+        # The key stays optional here for backward compatibility with older
+        # publishers; `totalReviews` is accepted and ignored (not stored).
         shop_id = payload.get("shopId") or payload.get("id")
         avg_rating = payload.get("averageRating")
         sales_count = payload.get("salesCount")

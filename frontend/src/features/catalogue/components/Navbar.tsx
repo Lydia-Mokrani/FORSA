@@ -1,7 +1,7 @@
 // frontend/src/features/catalogue/components/Navbar.tsx
 import React, { useState } from 'react';
 import { Link, useNavigate, useLocation as useRouterLocation } from 'react-router-dom';
-import { useLocation } from '../context/LocationContext';
+import { useLocation } from '../../../context/LocationContext';
 import { MapPin, Search, Store, ShoppingBag, LayoutDashboard, Menu, X } from 'lucide-react';
 
 export const Navbar: React.FC = () => {

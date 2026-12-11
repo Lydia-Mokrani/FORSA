@@ -3,7 +3,7 @@ import React from 'react';
 import { Link } from 'react-router-dom';
 import { Offer } from '../types';
 import { Clock, MapPin, Star, Package } from 'lucide-react';
-import { useLocation } from '../context/LocationContext';
+import { useLocation } from '../../../context/LocationContext';
 
 interface OfferCardProps {
   offer: Offer;

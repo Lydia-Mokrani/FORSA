@@ -385,6 +385,27 @@ class PublicOfferListTests(APITestCase):
             ["Panier du jour", "Near"],
         )
 
+    def test_cleared_coordinates_are_excluded_from_radius_and_ranked_last(self):
+        unlocated = make_shop(
+            id="shop-cleared",
+            latitude=0.0,
+            longitude=0.0,
+            merchant_id="merchant-cleared",
+        )
+        make_offer(unlocated, self.category, name="Cleared", expires_at=future(1))
+
+        # Excluded by radius even if a query is centered on (0, 0).
+        self.assertEqual(
+            self.names(self.get_offers("?lat=0&lng=0&radius=50")),
+            [],
+        )
+
+        # Ranked after located shops on sort=distance, even if queried near (0, 0).
+        self.assertEqual(
+            self.names(self.get_offers("?lat=0&lng=0&sort=distance")),
+            ["Panier du jour", "Cleared"],
+        )
+
     def test_whitespace_q_is_ignored(self):
         self.assertEqual(len(self.get_offers("?q=%20%20").json()["data"]), 1)
 

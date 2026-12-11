@@ -180,10 +180,20 @@ def haversine_km(lat1: float, lng1: float, lat2: float, lng2: float) -> float:
     return EARTH_RADIUS_KM * c
 
 
+def _shop_has_coordinates(shop) -> bool:
+    """Cleared coordinates from ``shop.updated`` (`locationCleared`) are stored as (0, 0)."""
+    return not (shop.latitude == 0.0 and shop.longitude == 0.0)
+
+
 def distance_ordered_offers(queryset, params: OfferSearchParams) -> list[Offer]:
     """Filter by radius and/or sort by distance in Python (as Express did)."""
     results = [
-        (offer, haversine_km(params.lat, params.lng, offer.shop.latitude, offer.shop.longitude))
+        (
+            offer,
+            haversine_km(params.lat, params.lng, offer.shop.latitude, offer.shop.longitude)
+            if _shop_has_coordinates(offer.shop)
+            else math.inf,
+        )
         for offer in queryset
     ]
 

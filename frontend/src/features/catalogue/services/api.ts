@@ -1,9 +1,44 @@
 ﻿// frontend/src/features/catalogue/services/api.ts
-import { Category, Offer, OfferFilterParams, PaginatedResponse, MerchantDashboardData } from '../types';
+import { authFetch } from '../../auth/services/authService';
+import {
+  Category,
+  MerchantDashboardData,
+  Offer,
+  OfferFilterParams,
+  PaginatedResponse,
+} from '../types';
 
-const API_BASE = import.meta.env.VITE_API_BASE_URL || 'http://localhost';
+/**
+ * Toutes les URL sont relatives : `vite.config.ts` (dev) et Traefik (prod)
+ * routent `/api/offers`, `/api/categories` et `/api/merchant` vers MS2.
+ * Ne jamais réintroduire `http://localhost:300x`.
+ *
+ * Les appels marchands passent par `authFetch` (MS1) : injection du Bearer,
+ * refresh automatique sur 401, aucun token à transporter dans les signatures.
+ */
+/**
+ * Mocks opt-in uniquement en développement : `VITE_CATALOGUE_MOCKS=true`.
+ * Par défaut on laisse remonter les erreurs réelles — aucun repli silencieux
+ * ne doit masquer un MS2 indisponible (cf. AUDIT-REPORT.md).
+ */
+const USE_MOCKS =
+  import.meta.env.DEV && import.meta.env.VITE_CATALOGUE_MOCKS === 'true';
 
-// In-memory mock fallback data for UI preview if backend is not currently running
+async function errorMessage(res: Response, fallback: string): Promise<string> {
+  const body = await res.json().catch(() => null);
+  return body?.error?.message || body?.message || fallback;
+}
+
+async function getJson<T>(url: string, fallback: string): Promise<T> {
+  const res = await fetch(url);
+  if (!res.ok) {
+    throw new Error(await errorMessage(res, fallback));
+  }
+  return (await res.json()) as T;
+}
+
+// In-memory mock fallback data for UI preview if backend is not currently running.
+// Uniquement en développement : en production/CI, les erreurs remontent.
 const MOCK_CATEGORIES: Category[] = [
   { id: '1', slug: 'bakeries', nameFr: 'Boulangeries', nameAr: 'مخابز', icon: '🥖', sortOrder: 1 },
   { id: '2', slug: 'restaurants', nameFr: 'Restaurants', nameAr: 'مطاعم', icon: '🍽️', sortOrder: 2 },
@@ -148,12 +183,14 @@ export const CatalogueApi = {
   // GET /api/categories
   async getCategories(): Promise<Category[]> {
     try {
-      const res = await fetch(`${API_BASE}/api/categories`);
-      if (!res.ok) throw new Error('Network error');
-      const json = await res.json();
+      const json = await getJson<{ data: Category[] }>(
+        '/api/categories',
+        'Impossible de charger les catégories.',
+      );
       return json.data;
-    } catch {
-      return MOCK_CATEGORIES;
+    } catch (error) {
+      if (USE_MOCKS) return MOCK_CATEGORIES;
+      throw error;
     }
   },
 
@@ -174,10 +211,13 @@ export const CatalogueApi = {
       if (params.page) query.append('page', params.page.toString());
       if (params.limit) query.append('limit', params.limit.toString());
 
-      const res = await fetch(`${API_BASE}/api/offers?${query.toString()}`);
-      if (!res.ok) throw new Error('Network error');
-      return await res.json();
-    } catch {
+      return await getJson<PaginatedResponse<Offer>>(
+        `/api/offers?${query.toString()}`,
+        'Impossible de charger les offres.',
+      );
+    } catch (error) {
+      if (!USE_MOCKS) throw error;
+
       // Mock filter in memory
       let filtered = [...MOCK_OFFERS];
       if (params.q) {
@@ -213,199 +253,170 @@ export const CatalogueApi = {
   // GET /api/offers/:id
   async getOfferById(id: string): Promise<Offer | null> {
     try {
-      const res = await fetch(`${API_BASE}/api/offers/${id}`);
-      if (!res.ok) throw new Error('Not found');
+      const res = await fetch(`/api/offers/${encodeURIComponent(id)}`);
+      if (res.status === 404) return null;
+      if (!res.ok) {
+        throw new Error(await errorMessage(res, 'Impossible de charger cette offre.'));
+      }
       const json = await res.json();
-      return json.data;
-    } catch {
-      return MOCK_OFFERS.find(o => o.id === id) || MOCK_OFFERS[0];
+      return json.data as Offer;
+    } catch (error) {
+      if (!USE_MOCKS) throw error;
+      return MOCK_OFFERS.find(o => o.id === id) ?? null;
     }
   },
 
   // GET /api/offers/mine
-  async getMyOffers(token?: string): Promise<PaginatedResponse<Offer>> {
-    try {
-      const res = await fetch(`${API_BASE}/api/offers/mine`, {
-        headers: { Authorization: `Bearer ${token}` }
-      });
-      if (!res.ok) throw new Error('Auth error');
-      return await res.json();
-    } catch {
-      return {
-        data: MOCK_OFFERS,
-        pagination: {
-          page: 1,
-          limit: 20,
-          total: MOCK_OFFERS.length,
-          totalPages: 1,
-          hasNext: false,
-          hasPrev: false
-        }
-      };
+  async getMyOffers(): Promise<PaginatedResponse<Offer>> {
+    const res = await authFetch('/api/offers/mine');
+    if (!res.ok) {
+      throw new Error(await errorMessage(res, 'Impossible de charger vos offres.'));
     }
+    return (await res.json()) as PaginatedResponse<Offer>;
+  },
+
+  /**
+   * GET /api/offers/mine à travers toutes les pages (max 100/page).
+   * Utilisé par la page d'édition : contrairement au détail public, cette
+   * route marchande renvoie aussi les offres DRAFT/PENDING/HIDDEN.
+   */
+  async getMyOfferById(id: string): Promise<Offer | null> {
+    const limit = 100;
+    let page = 1;
+    let hasNext = true;
+
+    while (hasNext && page <= 100) {
+      const res = await authFetch(`/api/offers/mine?limit=${limit}&page=${page}`);
+      if (!res.ok) {
+        throw new Error(await errorMessage(res, 'Impossible de charger vos offres.'));
+      }
+      const json = (await res.json()) as PaginatedResponse<Offer>;
+      const found = json.data.find((offer) => offer.id === id);
+      if (found) return found;
+
+      hasNext = Boolean(json.pagination?.hasNext);
+      page += 1;
+    }
+
+    return null;
   },
 
   // POST /api/offers
-  async createOffer(data: any, token?: string): Promise<Offer> {
-    const res = await fetch(`${API_BASE}/api/offers`, {
+  async createOffer(data: any): Promise<Offer> {
+    const res = await authFetch('/api/offers', {
       method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${token}`,
-      },
+      headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(data),
     });
     if (!res.ok) {
-      const err = await res.json().catch(() => ({}));
-      throw new Error(err.error?.message || 'Failed to create offer');
+      throw new Error(await errorMessage(res, 'Impossible de créer l’offre.'));
     }
     const json = await res.json();
     return json.data;
   },
 
   // PATCH /api/offers/:id
-  async updateOffer(id: string, data: any, token?: string): Promise<Offer> {
-    const res = await fetch(`${API_BASE}/api/offers/${id}`, {
+  async updateOffer(id: string, data: any): Promise<Offer> {
+    const res = await authFetch(`/api/offers/${encodeURIComponent(id)}`, {
       method: 'PATCH',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${token}`,
-      },
+      headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(data),
     });
     if (!res.ok) {
-      const err = await res.json().catch(() => ({}));
-      throw new Error(err.error?.message || 'Failed to update offer');
+      throw new Error(await errorMessage(res, 'Impossible de mettre à jour l’offre.'));
     }
     const json = await res.json();
     return json.data;
   },
 
   // DELETE /api/offers/:id
-  async deleteOffer(id: string, token?: string): Promise<void> {
-    const res = await fetch(`${API_BASE}/api/offers/${id}`, {
+  async deleteOffer(id: string): Promise<void> {
+    const res = await authFetch(`/api/offers/${encodeURIComponent(id)}`, {
       method: 'DELETE',
-      headers: { Authorization: `Bearer ${token}` },
     });
-    if (!res.ok) throw new Error('Failed to delete offer');
+    if (!res.ok) {
+      throw new Error(await errorMessage(res, 'Impossible de supprimer l’offre.'));
+    }
   },
 
   // POST /api/offers/:id/photos
-  async uploadPhotos(id: string, files: File[], token?: string): Promise<any> {
+  async uploadPhotos(id: string, files: File[]): Promise<any> {
     const formData = new FormData();
     files.forEach(f => formData.append('photos', f));
-    const res = await fetch(`${API_BASE}/api/offers/${id}/photos`, {
+    const res = await authFetch(`/api/offers/${encodeURIComponent(id)}/photos`, {
       method: 'POST',
-      headers: { Authorization: `Bearer ${token}` },
       body: formData,
     });
-    if (!res.ok) throw new Error('Failed to upload photos');
+    if (!res.ok) {
+      throw new Error(await errorMessage(res, 'Impossible d’envoyer les photos.'));
+    }
     return await res.json();
   },
 
   // GET /api/merchant/dashboard
-  async getMerchantDashboard(token?: string): Promise<MerchantDashboardData> {
-    try {
-      const res = await fetch(`${API_BASE}/api/merchant/dashboard`, {
-        headers: { Authorization: `Bearer ${token}` }
-      });
-      if (!res.ok) throw new Error('Failed');
-      const json = await res.json();
-      return json.data;
-    } catch {
-      return {
-        stats: {
-          totalOffers: 18,
-          activeOffers: 8,
-          expiredOffers: 6,
-          pendingVerification: 2,
-          soldOutOffers: 2,
-          hiddenOffers: 0,
-          reservedProducts: 45,
-          pickups: 39,
-          reviews: 28,
-        },
-        recentOffers: MOCK_OFFERS.slice(0, 3).map(o => ({
-          id: o.id,
-          name: o.name,
-          status: o.status,
-          discountedPrice: o.discountedPrice,
-          discountPercent: o.discountPercent,
-          expiresAt: o.expiresAt,
-          updatedAt: o.updatedAt,
-          category: {
-            nameFr: o.category.nameFr,
-            icon: o.category.icon,
-          },
-          thumbnailUrl: o.photos[0]?.url || null,
-        })),
-        shops: [
-          {
-            id: 's-1',
-            name: 'Boulangerie Artisanale Le Blé d’Or',
-            address: '24 Rue Didouche Mourad, Alger',
-            averageRating: 4.8,
-            salesCount: 142,
-            status: 'ACTIVE',
-          }
-        ]
-      };
+  async getMerchantDashboard(): Promise<MerchantDashboardData> {
+    const res = await authFetch('/api/merchant/dashboard');
+    if (!res.ok) {
+      throw new Error(await errorMessage(res, 'Impossible de charger le tableau de bord.'));
     }
+    const json = await res.json();
+    return json.data;
   },
 
   // POST /api/offers/:id/date-photo
-  async uploadDatePhoto(id: string, file: File, token?: string): Promise<{ datePhotoUrl: string }> {
+  async uploadDatePhoto(id: string, file: File): Promise<{ datePhotoUrl: string }> {
     const formData = new FormData();
     formData.append('photo', file);
-    const res = await fetch(`${API_BASE}/api/offers/${id}/date-photo`, {
+    const res = await authFetch(`/api/offers/${encodeURIComponent(id)}/date-photo`, {
       method: 'POST',
-      headers: { ...(token ? { Authorization: `Bearer ${token}` } : {}) },
       body: formData,
     });
-    if (!res.ok) throw new Error('Failed to upload date photo');
+    if (!res.ok) {
+      throw new Error(await errorMessage(res, 'Impossible d’envoyer la photo de date.'));
+    }
     const json = await res.json();
     return json.data;
   },
 
   // POST /api/offers/:id/submit
-  async submitOffer(id: string, token?: string): Promise<Offer> {
-    const res = await fetch(`${API_BASE}/api/offers/${id}/submit`, {
+  async submitOffer(id: string): Promise<Offer> {
+    const res = await authFetch(`/api/offers/${encodeURIComponent(id)}/submit`, {
       method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        ...(token ? { Authorization: `Bearer ${token}` } : {}),
-      },
+      headers: { 'Content-Type': 'application/json' },
     });
-    if (!res.ok) throw new Error('Failed to submit offer');
+    if (!res.ok) {
+      throw new Error(await errorMessage(res, 'Impossible de soumettre l’offre.'));
+    }
     const json = await res.json();
     return json.data;
   },
 
   // POST /api/offers/:id/withdraw
-  async withdrawOffer(id: string, token?: string): Promise<Offer> {
-    const res = await fetch(`${API_BASE}/api/offers/${id}/withdraw`, {
+  async withdrawOffer(id: string): Promise<Offer> {
+    const res = await authFetch(`/api/offers/${encodeURIComponent(id)}/withdraw`, {
       method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        ...(token ? { Authorization: `Bearer ${token}` } : {}),
-      },
+      headers: { 'Content-Type': 'application/json' },
     });
-    if (!res.ok) throw new Error('Failed to withdraw offer');
+    if (!res.ok) {
+      throw new Error(await errorMessage(res, 'Impossible de retirer l’offre.'));
+    }
     const json = await res.json();
     return json.data;
   },
 
   // POST /api/offers/:id/stock-adjustment
-  async adjustStock(id: string, payload: { quantityDelta?: number; newQuantity?: number; reason?: string }, token?: string): Promise<Offer> {
-    const res = await fetch(`${API_BASE}/api/offers/${id}/stock-adjustment`, {
+  async adjustStock(
+    id: string,
+    payload: { quantityDelta?: number; newQuantity?: number; reason?: string },
+  ): Promise<Offer> {
+    const res = await authFetch(`/api/offers/${encodeURIComponent(id)}/stock-adjustment`, {
       method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        ...(token ? { Authorization: `Bearer ${token}` } : {}),
-      },
+      headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),
     });
-    if (!res.ok) throw new Error('Failed to adjust stock');
+    if (!res.ok) {
+      throw new Error(await errorMessage(res, 'Impossible d’ajuster le stock.'));
+    }
     const json = await res.json();
     return json.data;
   }

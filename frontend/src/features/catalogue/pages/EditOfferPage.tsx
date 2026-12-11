@@ -13,6 +13,7 @@ export const EditOfferPage: React.FC = () => {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [notFound, setNotFound] = useState(false);
 
   // Form states
   const [name, setName] = useState('');
@@ -27,20 +28,31 @@ export const EditOfferPage: React.FC = () => {
     if (!id) return;
     setLoading(true);
 
-    Promise.all([CatalogueApi.getCategories(), CatalogueApi.getOfferById(id)])
+    // Route marchande : le détail public renvoie 404 pour DRAFT/PENDING/HIDDEN.
+    Promise.all([CatalogueApi.getCategories(), CatalogueApi.getMyOfferById(id)])
       .then(([cats, offer]) => {
         setCategories(cats);
-        if (offer) {
-          setName(offer.name);
-          setDescription(offer.description);
-          setCategoryId(offer.categoryId || cats[0]?.id || '');
-          setOriginalPrice(offer.originalPrice);
-          setDiscountedPrice(offer.discountedPrice);
-          setQuantity(offer.quantityAvailable);
-          if (offer.expiresAt) {
-            setExpiresAt(new Date(offer.expiresAt).toISOString().slice(0, 16));
-          }
+        if (!offer) {
+          setNotFound(true);
+          return;
         }
+
+        setName(offer.name);
+        setDescription(offer.description);
+        setCategoryId(offer.categoryId || cats[0]?.id || '');
+        setOriginalPrice(offer.originalPrice);
+        setDiscountedPrice(offer.discountedPrice);
+        setQuantity(offer.quantityAvailable);
+        if (offer.expiresAt) {
+          setExpiresAt(new Date(offer.expiresAt).toISOString().slice(0, 16));
+        }
+      })
+      .catch((err: unknown) => {
+        setError(
+          err instanceof Error
+            ? err.message
+            : 'Impossible de charger cette offre.',
+        );
       })
       .finally(() => setLoading(false));
   }, [id]);
@@ -90,6 +102,27 @@ export const EditOfferPage: React.FC = () => {
       <div className="max-w-4xl mx-auto px-4 py-12 animate-pulse space-y-6">
         <div className="h-6 w-32 bg-gray-200 rounded-lg" />
         <div className="h-64 bg-gray-200 rounded-3xl" />
+      </div>
+    );
+  }
+
+  if (notFound) {
+    return (
+      <div className="mx-auto max-w-xl px-4 py-16 text-center">
+        <AlertCircle className="mx-auto h-10 w-10 text-amber-500" />
+        <h1 className="mt-4 text-lg font-semibold text-[#0B2C25]">
+          Offre introuvable
+        </h1>
+        <p className="mt-2 text-sm text-gray-500">
+          Cette offre n’existe pas ou n’appartient pas à votre boutique.
+        </p>
+        <Link
+          to="/merchant/my-offers"
+          className="mt-6 inline-flex items-center gap-2 rounded-xl bg-[#0B2C25] px-4 py-2 text-sm font-medium text-white"
+        >
+          <ArrowLeft className="h-4 w-4" />
+          Retour à mes offres
+        </Link>
       </div>
     );
   }
