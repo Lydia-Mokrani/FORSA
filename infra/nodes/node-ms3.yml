@@ -31,7 +31,7 @@ x-ms3-env: &ms3-env
   RABBITMQ_URL: ${RABBITMQ_URL:?RABBITMQ_URL must be set}
   RABBITMQ_EXCHANGE: ${RABBITMQ_EXCHANGE:-forsa.events}
   RABBITMQ_DLX: ${RABBITMQ_DLX:-forsa.events.dlx}
-  CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost}
+  CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:5173,http://localhost}
   DEFAULT_PICKUP_WINDOW_MINUTES: ${DEFAULT_PICKUP_WINDOW_MINUTES:-120}
   NO_SHOW_LIMIT: ${NO_SHOW_LIMIT:-3}
   UPLOAD_DIR: /app/uploads

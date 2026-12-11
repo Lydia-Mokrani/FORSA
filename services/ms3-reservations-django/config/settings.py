@@ -105,6 +105,7 @@ INSTALLED_APPS = [
 
 MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",
+    "common.middleware.RequestIdMiddleware",
     "corsheaders.middleware.CorsMiddleware",
     "django.middleware.common.CommonMiddleware",
 ]
@@ -236,6 +237,9 @@ RABBITMQ_DLX = os.environ.get("RABBITMQ_DLX", "forsa.events.dlx")
 RABBITMQ_PREFETCH = env_int("RABBITMQ_PREFETCH", 10)
 RABBITMQ_MESSAGE_TTL_MS = env_int("RABBITMQ_MESSAGE_TTL_MS", 86400000)
 RABBITMQ_PUBLISH_RETRIES = env_int("RABBITMQ_PUBLISH_RETRIES", 2)
+# Consumer-side delivery attempts before a message is dead-lettered
+# (docs/events.md: DLQ after 3 failed attempts = 1 try + 2 retries).
+RABBITMQ_CONSUMER_MAX_ATTEMPTS = env_int("RABBITMQ_CONSUMER_MAX_ATTEMPTS", 3)
 RABBITMQ_RETRY_DELAY_SECONDS = float(os.environ.get("RABBITMQ_RETRY_DELAY_SECONDS", "0.2"))
 RABBITMQ_RECONNECT_DELAY_SECONDS = float(os.environ.get("RABBITMQ_RECONNECT_DELAY_SECONDS", "5"))
 RABBITMQ_CONNECT_TIMEOUT = env_int("RABBITMQ_CONNECT_TIMEOUT", 5)

@@ -111,17 +111,76 @@ def dispatch_queue_message(queue_name: str, raw_body: bytes | str) -> None:
     handler(event_type, payload, envelope)
 
 
+def _retry_count(properties: Any) -> int:
+    headers = getattr(properties, "headers", None) or {}
+    try:
+        return max(0, int(headers.get("x-retry-count", 0)))
+    except (TypeError, ValueError):
+        return 0
+
+
+def _republish_for_retry(channel: Any, method: Any, properties: Any, body: bytes, retry_count: int) -> bool:
+    """Republish a failed delivery with ``x-retry-count`` incremented.
+
+    Returns True when the copy was accepted by the broker (caller then acks
+    the original); False lets the caller nack the original into the DLQ.
+    """
+    headers = dict(getattr(properties, "headers", None) or {})
+    headers["x-retry-count"] = retry_count + 1
+    new_properties = pika.BasicProperties(
+        delivery_mode=2,
+        content_type=getattr(properties, "content_type", None) or "application/json",
+        headers=headers,
+        message_id=getattr(properties, "message_id", None),
+        correlation_id=getattr(properties, "correlation_id", None),
+        timestamp=int(time.time()),
+    )
+    channel.basic_publish(
+        exchange=getattr(settings, "RABBITMQ_EXCHANGE", "forsa.events"),
+        routing_key=getattr(method, "routing_key", "") or "",
+        body=body,
+        properties=new_properties,
+    )
+    return True
+
+
 def make_pika_callback(queue_name: str):
     def _on_message(channel: Any, method: Any, properties: Any, body: bytes) -> None:
         delivery_tag = getattr(method, "delivery_tag", None)
         try:
             dispatch_queue_message(queue_name, body)
         except Exception:
-            logger.exception(
-                "Error processing RabbitMQ message on queue %s (delivery_tag=%s); sending to DLQ.",
-                queue_name,
-                delivery_tag,
-            )
+            # Frozen contract (docs/events.md): a message is dead-lettered
+            # only after 3 failed attempts (1 try + 2 retries). Retry by
+            # republishing a copy carrying x-retry-count; on the last
+            # attempt (or if republishing fails) nack without requeue so
+            # the DLX routes the original to forsa.dlq.queue.
+            max_attempts = max(1, int(getattr(settings, "RABBITMQ_CONSUMER_MAX_ATTEMPTS", 3)))
+            retry_count = _retry_count(properties)
+            if retry_count + 1 < max_attempts:
+                try:
+                    if _republish_for_retry(channel, method, properties, body, retry_count):
+                        logger.warning(
+                            "Handler failed on queue %s (attempt %s/%s); republished for retry (delivery_tag=%s).",
+                            queue_name,
+                            retry_count + 1,
+                            max_attempts,
+                            delivery_tag,
+                        )
+                        channel.basic_ack(delivery_tag=delivery_tag)
+                        return
+                except Exception:
+                    logger.exception(
+                        "Failed to republish message for retry on queue %s; sending to DLQ.",
+                        queue_name,
+                    )
+            else:
+                logger.exception(
+                    "Handler failed on queue %s after %s attempt(s) (delivery_tag=%s); sending to DLQ.",
+                    queue_name,
+                    max_attempts,
+                    delivery_tag,
+                )
             channel.basic_nack(delivery_tag=delivery_tag, requeue=False)
         else:
             channel.basic_ack(delivery_tag=delivery_tag)

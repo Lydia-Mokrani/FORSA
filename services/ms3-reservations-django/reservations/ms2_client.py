@@ -16,6 +16,7 @@ from typing import Any
 from django.conf import settings
 
 from common.errors import ApiError
+from common.middleware import get_current_request_id
 
 logger = logging.getLogger(__name__)
 
@@ -29,14 +30,19 @@ def _request(method: str, path: str, payload: dict | None = None) -> Any:
     url = _ms2_url(path)
     timeout = float(getattr(settings, "MS2_TIMEOUT_SECONDS", 5))
     data = json.dumps(payload).encode("utf-8") if payload is not None else None
+    headers = {
+        "Content-Type": "application/json",
+        "X-Internal-Api-Key": getattr(settings, "INTERNAL_API_KEY", "") or "",
+    }
+    # Propagate the incoming X-Request-Id to MS2 (Team Plan §6 logging).
+    current_request_id = get_current_request_id()
+    if current_request_id:
+        headers["X-Request-Id"] = current_request_id
     req = urllib.request.Request(
         url,
         data=data,
         method=method,
-        headers={
-            "Content-Type": "application/json",
-            "X-Internal-Api-Key": getattr(settings, "INTERNAL_API_KEY", "") or "",
-        },
+        headers=headers,
     )
     try:
         with urllib.request.urlopen(req, timeout=timeout) as resp:
